@@ -2197,7 +2197,7 @@ impl GraphiteApp {
                 for um in &unlinked {
                     Frame::new()
                         .fill(self.palette.bg_primary)
-                        .stroke(Stroke::new(1.0, self.palette.border))
+                        .stroke(Stroke::new(1.0_f32, self.palette.border))
                         .corner_radius(CornerRadius::same(6))
                         .inner_margin(Margin::same(8))
                         .show(ui, |ui| {
@@ -3204,8 +3204,8 @@ impl GraphiteApp {
 
         let p_clone = palette.clone();
         let active_line = self.editor_cursor_line;
-        let mut layouter = move |ui: &Ui, buf: &dyn egui::TextBuffer, wrap_width: f32| {
-            let job = build_markdown_layout_job(buf.as_str(), &p_clone, wrap_width, active_line);
+        let mut layouter = move |ui: &egui::Ui, text: &str, wrap_width: f32| {
+            let job = build_markdown_layout_job(text, &p_clone, wrap_width, active_line);
             ui.fonts(|f| f.layout_job(job))
         };
 

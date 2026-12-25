@@ -922,7 +922,7 @@ pub fn render_reading_view(
                                     .color(badge_color),
                             )
                             .fill(palette.elevated)
-                            .stroke(Stroke::new(1.0, badge_color.linear_multiply(0.45)))
+                            .stroke(Stroke::new(1.0_f32, badge_color.linear_multiply(0.45)))
                             .corner_radius(CornerRadius::same(4)),
                         )
                         .on_hover_text("Click to cycle task state")

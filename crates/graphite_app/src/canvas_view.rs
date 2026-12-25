@@ -269,7 +269,10 @@ impl CanvasViewState {
             painter.rect_stroke(
                 card,
                 7.0 * zoom.clamp(0.6, 1.3),
-                Stroke::new(if is_selected { 2.0 } else { 1.2 }, if is_selected { palette.accent_bright } else { accent }),
+                Stroke::new(
+                    if is_selected { 2.0_f32 } else { 1.2_f32 },
+                    if is_selected { palette.accent_bright } else { accent },
+                ),
                 StrokeKind::Inside,
             );
 
