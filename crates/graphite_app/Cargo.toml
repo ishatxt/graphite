@@ -1,0 +1,20 @@
+[package]
+name = "graphite_app"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "graphite"
+path = "src/main.rs"
+
+[dependencies]
+vault_core = { path = "../vault_core" }
+vault_index = { path = "../vault_index" }
+vault_theme = { path = "../vault_theme" }
+vault_plugins = { path = "../vault_plugins" }
+chrono = "0.4"
+eframe = { version = "0.31.1", default-features = false, features = ["accesskit", "default_fonts", "glow", "wayland", "x11"] }
+egui = "0.31.1"
+pulldown-cmark = "0.13.6"
+rfd = "0.15.3"

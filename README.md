@@ -1,43 +1,59 @@
 # Graphite
 
-A fast, local-first Markdown knowledge base with Live Preview editing, bidirectional wikilinks, infinite JSON Canvas boards, a force-directed graph view, KaTeX math, Mermaid diagrams, and a clean-room Rust + Tauri v2 desktop scaffold.
+A pure-Rust, GPU-accelerated, local-first Markdown knowledge base built with `eframe` and `egui`, embedded **SQLite FTS5** search, bidirectional `[[wikilinks]]`, JSON Canvas (`.canvas`) boards, force-directed graph views, TOML themes/hotkeys, and a pure-Rust plugin registry.
+
+> **GitHub Pages Showcase:** The standalone marketing/showcase site lives completely isolated inside [`website/`](./website/) and deploys automatically via [`.github/workflows/deploy-pages.yml`](./.github/workflows/deploy-pages.yml).
 
 ## Features
 
-- **Editor Modes**: Live Preview (cursor-aware inline Markdown rendering), Source Mode, and Reading View built on CodeMirror 6.
-- **Linked Thinking**: Bidirectional `[[wikilinks]]`, `aliases`, backlinks, unlinked mentions with one-click linking, hierarchical `#tags`, outline TOC, and `Ctrl+Hover` previews.
-- **Live Transclusions & Attachments**: Inline `![[Note]]`, `![[Note#Heading]]`, `![[Note#^block]]`, and `![[image.png]]` embeds with paste/drag-and-drop uploads stored under `attachments/`.
-- **Outliner Workflows**: `TODO` / `DOING` / `DONE` / `LATER` / `NOW` task state cycling, `[#A]` priority tags, `((block-id))` references, `key:: value` properties, and daily notes with templates.
-- **Technical Publishing**: Inline & display KaTeX math (`$...$`, `$$...$$`), theme-synced Mermaid diagrams, copyable fenced code blocks, callouts, and Markdown tables.
-- **Infinite Canvas & Graph**: Obsidian-compatible JSON Canvas (`.canvas`) pan-and-zoom spatial boards plus a 60fps high-DPI force-directed Global & Local Graph view with color groups and force sliders.
-- **Workspace & Customization**: Recursive split panes, pinned tabs, navigation history, right-click context menus, Quick Switcher (`Ctrl+O`), Command Palette (`Ctrl+P`), Global Search (`Ctrl+Shift+F`), Focus/Zen Mode (`Ctrl+Shift+Z`), optional Vim keybindings, themes (Obsidian Dark/Light, Minimal, Nord, Dracula), hot-reloading CSS snippets, rebindable hotkeys with conflict detection, and a constrained plugin host.
-- **Local-First & Portable**: Multi-vault IndexedDB persistence in the browser via a unified `VaultAdapter` runtime bridge, with `.md`, `.canvas`, and full `.zip` vault export/import (including `attachments/`, snippets, and configs).
+- **Native Pure-Rust Desktop App (`eframe` + `egui`)**: Zero webview overhead, GPU-accelerated UI, fast startup, and plain UTF-8 Markdown files on disk.
+- **Editor & Reading Modes**: Edit, Split, and Reading views with inline syntax highlighting, collapsible YAML `Properties` editor, tab/shift-tab outliner nesting, interactive checkboxes, and `TODO` / `DOING` / `DONE` / `LATER` / `NOW` task cycling.
+- **Linked Thinking**: Bidirectional `[[wikilinks]]`, `![[embeds]]` rendered as transclusion cards, hover previews on links, linked & unlinked mentions with one-click linking, hierarchical `#tags`, document outline, and link-rewriting atomic renames.
+- **Embedded SQLite FTS5 Search & Live Watcher**: Parallel vault scanning (`walkdir` + `rayon`), `rusqlite` (bundled + FTS5) full-text search with `path:` and `#tag` filters, and live filesystem watching (`notify-debouncer-mini`) that refreshes notes and `.toml` themes automatically.
+- **JSON Canvas (`.canvas`) & Graph Views**: Obsidian-compatible `.canvas` spatial boards with draggable text/file cards, preset colors, pan/zoom, and cubic Bezier edges, plus Global and Local GPU-painted force-directed graphs.
+- **TOML Themes & Hotkeys**: Hot-reloading `<vault>/.vault/themes/*.toml` presets (**Obsidian Dark**, **Obsidian Light**, **Nord**, **Dracula**), live accent color picker, font/line-width sliders, and editable `<vault>/.vault/hotkeys.toml`.
+- **Pure-Rust Plugins**: Trait-based `vault_plugins` hook registry (commands, ribbon actions, Reading View badges) with persistent enable/disable toggles in `<vault>/.vault/plugins.json`.
+- **Safe Vault I/O & Transfer**: Atomic writes (temp file + rename), single-note export from the right-click context menu, full vault backup export, and `.md`/`.canvas`/image import via native file dialogs (`rfd`).
 
-## Quick Start (Web App)
+## Workspace Structure
+
+```text
+.
+├── Cargo.toml                  # Rust workspace manifest (LTO + strip release profile)
+├── crates/
+│   ├── vault_core/             # Markdown/outliner parser, YAML frontmatter, atomic fs ops, JSON Canvas, export/import
+│   ├── vault_index/            # Bundled SQLite FTS5 index, rayon parallel scanner, notify live watcher, graph edges
+│   ├── vault_theme/            # TOML theme loader, built-in presets, hotkeys, workspace state persistence
+│   ├── vault_plugins/          # Pure-Rust plugin trait, built-in plugins, and JSON toggle persistence
+│   └── graphite_app/           # eframe + egui desktop binary (`graphite`)
+├── website/                    # Isolated GitHub Pages showcase site (GSAP + Lenis + HTML5 Canvas)
+└── .github/workflows/
+    └── deploy-pages.yml        # Builds and deploys website/dist to GitHub Pages
+```
+
+## Build & Run Locally
 
 ### Prerequisites
 
-- Node.js 20+
-- npm (or Bun)
+- **Rust `1.89.0+`** (required by `rusqlite 0.44.0` / edition 2024 dependency support)
+- **Linux system libraries** (for `eframe` + `rfd` GTK/X11/Wayland):
+  ```bash
+  sudo apt-get install -y libgtk-3-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev libxkbcommon-dev libssl-dev libfontconfig1-dev
+  ```
 
-### Install & Run
+### Compile, Test, and Launch
 
 ```bash
-npm install
-npm run dev
+# Run all workspace unit tests
+cargo test --workspace
+
+# Build optimized release binary (LTO, stripped)
+cargo build --release --bin graphite
+
+# Launch Graphite (uses ~/GraphiteVault by default, or pass --vault)
+cargo run --release --bin graphite
+cargo run --release --bin graphite -- --vault /path/to/your/vault
 ```
-
-Open `http://localhost:3000`.
-
-### Scripts
-
-| Command | Description |
-| --- | --- |
-| `npm run dev` | Start the Vite development server on port 3000 |
-| `npm run build` | Build the production web bundle into `dist/` |
-| `npm run preview` | Preview the production build locally |
-| `npm run lint` | Run TypeScript type checking (`tsc --noEmit`) |
-| `npx tsx --test src/core/*.test.ts` | Run unit tests for parser, indexer, layout, and canvas logic |
 
 ## Keyboard Shortcuts
 
@@ -45,52 +61,22 @@ Open `http://localhost:3000`.
 | --- | --- |
 | Quick Switcher | `Ctrl+O` |
 | Command Palette | `Ctrl+P` |
-| Global Search | `Ctrl+Shift+F` |
+| Global Graph View | `Ctrl+G` |
+| Daily Note | `Ctrl+D` |
 | New Note | `Ctrl+N` |
-| Open Graph View | `Ctrl+G` |
-| Daily Note | `Ctrl+Alt+D` |
-| Focus / Zen Mode | `Ctrl+Shift+Z` |
+| Global Search | `Ctrl+Shift+F` |
+| Cycle Edit / Split / Read | `Ctrl+E` |
+| Toggle Left Sidebar | `Ctrl+B` |
+| Save Immediately | `Ctrl+S` |
 | Settings | `Ctrl+,` |
 
-## Desktop App (Rust + Tauri v2 Scaffold)
+## Showcase Website
 
-All vault I/O routes through `src/core/vaultAdapter.ts`, which detects `window.__TAURI_INTERNALS__` at startup and switches between the browser IndexedDB engine and native Tauri v2 IPC commands.
-
-See [BUILD_DESKTOP.md](./BUILD_DESKTOP.md) for full prerequisites and build instructions:
+The GitHub Pages site in `website/` is completely separate from the Rust application:
 
 ```bash
-# Run Rust workspace tests
-cargo test --workspace
-
-# Build web frontend
-npm run build
-
-# Run or package the desktop app locally
-npx @tauri-apps/cli dev
-npx @tauri-apps/cli build
-```
-
-You can also browse and download the Rust + Tauri v2 scaffold as a `.zip` directly inside the app under **Settings → Desktop Scaffold**.
-
-## Project Structure
-
-```text
-.
-├── src/
-│   ├── components/         # Editor, Reading View, Canvas, Graph, Sidebars, Modals, Settings
-│   ├── core/               # Pure parser, indexer, layout tree, canvas math, VaultAdapter, tests
-│   ├── types/              # Shared TypeScript domain interfaces
-│   ├── assets/             # Bundled starter assets
-│   ├── App.tsx             # Main workspace shell & keyboard/plugin host
-│   └── index.css           # Tailwind v4 setup & Obsidian-compatible theme tokens
-├── crates/
-│   ├── vault_core/         # Rust Markdown, heading, wikilink, embed & tag parser (pulldown-cmark)
-│   ├── vault_index/        # Rust SQLite FTS5 & edge indexer (rusqlite, notify, rayon)
-│   └── vault_plugins/      # Rust CSS snippet & plugin manifest loader
-├── src-tauri/              # Tauri v2 IPC command bridge
-├── Cargo.toml              # Rust workspace manifest
-├── BUILD_DESKTOP.md        # Local native desktop build guide
-└── package.json            # Frontend dependencies & scripts
+npm --prefix website ci
+NODE_ENV=production npm --prefix website run build
 ```
 
 ## License

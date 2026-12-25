@@ -6,8 +6,9 @@ license.workspace = true
 
 [dependencies]
 vault_core = { path = "../vault_core" }
-notify = "9.0.1"
+notify-debouncer-mini = "0.8.0"
 rayon = "1.10"
 rusqlite = { version = "0.44.0", features = ["bundled"] }
 serde = { version = "1.0", features = ["derive"] }
 thiserror = "2.0"
+walkdir = "2.5"
