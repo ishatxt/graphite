@@ -1,5 +1,8 @@
-use crate::theme_ui::{tag_color, ResolvedPalette};
-use egui::{pos2, vec2, Align2, Color32, FontId, Pos2, Sense, Stroke, Ui, Vec2};
+use crate::theme_ui::{icon_button, tag_color, Icon, ResolvedPalette};
+use egui::{
+    pos2, vec2, Align2, Color32, CornerRadius, FontId, Frame, Margin, Pos2, Sense, Stroke,
+    TextEdit, Ui, Vec2,
+};
 use std::collections::{HashMap, HashSet};
 use vault_index::GraphData;
 
@@ -20,10 +23,14 @@ pub struct GraphCanvasState {
     index_by_path: HashMap<String, usize>,
     pub zoom: f32,
     pub pan: Vec2,
+    pub filter_query: String,
     pub show_orphans: bool,
     pub show_ghosts: bool,
     pub color_by_tag: bool,
+    pub node_scale: f32,
+    pub link_distance: f32,
     pub repulsion: f32,
+    pub settings_open: bool,
     dragging_node: Option<usize>,
     hovered_node: Option<usize>,
     signature: u64,
@@ -37,10 +44,14 @@ impl Default for GraphCanvasState {
             index_by_path: HashMap::new(),
             zoom: 1.0,
             pan: Vec2::ZERO,
+            filter_query: String::new(),
             show_orphans: true,
             show_ghosts: true,
-            color_by_tag: true,
-            repulsion: 5200.0,
+            color_by_tag: false,
+            node_scale: 1.0,
+            link_distance: 118.0,
+            repulsion: 5400.0,
+            settings_open: false,
             dragging_node: None,
             hovered_node: None,
             signature: 0,
@@ -73,7 +84,7 @@ impl GraphCanvasState {
 
         for (idx, n) in data.nodes.iter().enumerate() {
             let angle = (idx as f32 / total) * std::f32::consts::TAU;
-            let radius = 90.0 + (idx as f32 % 4.0) * 38.0;
+            let radius = 92.0 + (idx as f32 % 4.0) * 40.0;
             let pos = old_positions
                 .get(&n.path)
                 .copied()
@@ -131,7 +142,7 @@ impl GraphCanvasState {
         }
 
         // Spring attraction along edges
-        let rest_len = 115.0;
+        let rest_len = self.link_distance.clamp(50.0, 260.0);
         let spring_k = 0.038;
         for &(a, b) in &self.edges {
             let delta = self.nodes[b].pos - self.nodes[a].pos;
@@ -142,7 +153,7 @@ impl GraphCanvasState {
             forces[b] -= f;
         }
 
-        // Gentle center gravity + integration
+        // Gentle center gravity + damping integration
         for i in 0..n {
             if self.dragging_node == Some(i) {
                 self.nodes[i].vel = Vec2::ZERO;
@@ -168,54 +179,12 @@ impl GraphCanvasState {
     ) -> Option<String> {
         let mut clicked_path: Option<String> = None;
 
-        // Top controls bar
-        ui.horizontal(|ui| {
-            ui.checkbox(&mut self.show_orphans, "Orphans");
-            ui.checkbox(&mut self.show_ghosts, "Unresolved");
-            ui.checkbox(&mut self.color_by_tag, "Color by #tag");
-            ui.separator();
-            ui.label("Repulsion");
-            ui.add(egui::Slider::new(&mut self.repulsion, 1500.0..=12000.0).show_value(false));
-            if ui.button("Reset View").clicked() {
-                self.reset_view();
-            }
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                ui.label(
-                    egui::RichText::new(format!(
-                        "{} nodes · {} links",
-                        self.nodes.len(),
-                        self.edges.len()
-                    ))
-                    .small()
-                    .color(palette.muted),
-                );
-            });
-        });
-
         let avail = ui.available_size();
         let (rect, response) = ui.allocate_exact_size(avail, Sense::click_and_drag());
         let painter = ui.painter_at(rect);
 
+        // Pure dark canvas (#1e1e1e)
         painter.rect_filled(rect, 0.0, palette.bg_primary);
-
-        // Subtle dot grid background
-        let grid_step = (34.0 * self.zoom).clamp(18.0, 64.0);
-        let offset_x = (rect.center().x + self.pan.x) % grid_step;
-        let offset_y = (rect.center().y + self.pan.y) % grid_step;
-        let dot_color = if palette.is_dark {
-            Color32::from_rgba_unmultiplied(255, 255, 255, 11)
-        } else {
-            Color32::from_rgba_unmultiplied(0, 0, 0, 14)
-        };
-        let mut gx = rect.left() + offset_x - grid_step;
-        while gx < rect.right() {
-            let mut gy = rect.top() + offset_y - grid_step;
-            while gy < rect.bottom() {
-                painter.circle_filled(pos2(gx, gy), 1.0, dot_color);
-                gy += grid_step;
-            }
-            gx += grid_step;
-        }
 
         // Handle scroll zoom
         if response.hovered() {
@@ -230,10 +199,21 @@ impl GraphCanvasState {
         let to_screen = |p: Vec2| -> Pos2 { pos2(center.x + p.x * zoom, center.y + p.y * zoom) };
         let from_screen = |s: Pos2| -> Vec2 { vec2((s.x - center.x) / zoom, (s.y - center.y) / zoom) };
 
+        let q = self.filter_query.trim().to_lowercase();
         let visible: Vec<bool> = self
             .nodes
             .iter()
-            .map(|n| (self.show_orphans || n.degree > 0) && (self.show_ghosts || !n.is_ghost))
+            .map(|n| {
+                let orphan_ok = self.show_orphans || n.degree > 0;
+                let ghost_ok = self.show_ghosts || !n.is_ghost;
+                let filter_ok = q.is_empty()
+                    || n.title.to_lowercase().contains(&q)
+                    || n.path.to_lowercase().contains(&q)
+                    || n.primary_tag
+                        .as_deref()
+                        .is_some_and(|t| t.to_lowercase().contains(&q));
+                orphan_ok && ghost_ok && filter_ok
+            })
             .collect();
 
         // Hit test hovered node
@@ -245,7 +225,7 @@ impl GraphCanvasState {
                     if !visible[i] {
                         continue;
                     }
-                    let r = node_radius(n.degree) * self.zoom + 6.0;
+                    let r = node_radius(n.degree) * self.node_scale * self.zoom + 6.0;
                     let d = to_screen(n.pos).distance(ptr);
                     if d <= r && best.is_none_or(|(_, bd)| d < bd) {
                         best = Some((i, d));
@@ -278,7 +258,7 @@ impl GraphCanvasState {
             }
         }
 
-        // Step physics & request smooth repaint while interacting or settling
+        // Step physics & repaint while settling
         self.step_physics(ui.input(|i| i.unstable_dt));
         let max_vel = self
             .nodes
@@ -302,23 +282,32 @@ impl GraphCanvasState {
             }
         }
 
+        let base_edge_color = if palette.is_dark {
+            Color32::from_rgb(58, 58, 58) // #3a3a3a
+        } else {
+            palette.border
+        };
+        let base_node_color = if palette.is_dark {
+            Color32::from_rgb(136, 136, 136) // #888888
+        } else {
+            palette.muted
+        };
+
         // Draw edges
         for &(a, b) in &self.edges {
             if !visible[a] || !visible[b] {
                 continue;
             }
-            let highlighted = self
-                .hovered_node
-                .is_some_and(|h| a == h || b == h);
+            let highlighted = self.hovered_node.is_some_and(|h| a == h || b == h);
             let dimmed = self.hovered_node.is_some() && !highlighted;
             let color = if highlighted {
-                palette.accent_bright
+                palette.accent_bright.linear_multiply(0.9)
             } else if dimmed {
-                palette.border.linear_multiply(0.32)
+                base_edge_color.linear_multiply(0.22)
             } else {
-                palette.border
+                base_edge_color
             };
-            let width = if highlighted { 1.8_f32 } else { 1.0_f32 };
+            let width = if highlighted { 1.6_f32 } else { 1.0_f32 };
             painter.line_segment(
                 [to_screen(self.nodes[a].pos), to_screen(self.nodes[b].pos)],
                 Stroke::new(width, color),
@@ -331,63 +320,222 @@ impl GraphCanvasState {
                 continue;
             }
             let screen = to_screen(n.pos);
-            let base_r = node_radius(n.degree) * self.zoom.clamp(0.65, 1.8);
+            let base_r = node_radius(n.degree) * self.node_scale * self.zoom.clamp(0.65, 1.8);
             let is_active = active_note == Some(n.path.as_str());
             let is_hovered = self.hovered_node == Some(i);
+            let is_neighbor = self.hovered_node.is_some() && neighbors.contains(&i) && !is_hovered;
             let is_dimmed = self.hovered_node.is_some() && !neighbors.contains(&i);
 
             let mut fill = if n.is_ghost {
                 palette.faint
-            } else if is_active || is_hovered {
+            } else if is_hovered || is_active {
                 palette.accent_bright
+            } else if is_neighbor {
+                palette.text
             } else if self.color_by_tag {
                 n.primary_tag
                     .as_deref()
-                    .map(|t| tag_color(t, palette.accent))
-                    .unwrap_or(palette.accent)
+                    .map(|t| tag_color(t, base_node_color))
+                    .unwrap_or(base_node_color)
             } else {
-                palette.accent
+                base_node_color
             };
 
             if is_dimmed {
-                fill = fill.linear_multiply(0.28);
+                fill = fill.linear_multiply(0.22);
             }
 
             if is_hovered || is_active {
+                // Soft glow ring on hover / active node
                 painter.circle_filled(
                     screen,
-                    base_r + 8.0,
+                    base_r + 10.0,
                     Color32::from_rgba_unmultiplied(
-                        palette.accent.r(),
-                        palette.accent.g(),
-                        palette.accent.b(),
-                        52,
+                        palette.accent_bright.r(),
+                        palette.accent_bright.g(),
+                        palette.accent_bright.b(),
+                        40,
+                    ),
+                );
+                painter.circle_stroke(
+                    screen,
+                    base_r + 3.0,
+                    Stroke::new(
+                        1.2_f32,
+                        Color32::from_rgba_unmultiplied(
+                            palette.accent_bright.r(),
+                            palette.accent_bright.g(),
+                            palette.accent_bright.b(),
+                            110,
+                        ),
                     ),
                 );
             }
 
             if n.is_ghost {
-                painter.circle_stroke(screen, base_r, Stroke::new(1.4_f32, fill));
+                painter.circle_stroke(screen, base_r, Stroke::new(1.3_f32, fill));
             } else {
                 painter.circle_filled(screen, base_r, fill);
             }
 
-            if self.zoom >= 0.55 || is_hovered || is_active {
+            if self.zoom >= 0.55 || is_hovered || is_active || is_neighbor {
                 let label_color = if is_dimmed {
-                    palette.faint.linear_multiply(0.45)
+                    palette.faint.linear_multiply(0.28)
                 } else if is_hovered || is_active {
                     palette.text
+                } else if is_neighbor {
+                    palette.text_secondary
                 } else {
                     palette.muted
                 };
                 painter.text(
-                    pos2(screen.x, screen.y + base_r + 10.0),
+                    pos2(screen.x, screen.y + base_r + 11.0),
                     Align2::CENTER_CENTER,
                     &n.title,
                     FontId::proportional((11.5 * self.zoom.clamp(0.85, 1.15)).round()),
                     label_color,
                 );
             }
+        }
+
+        // Bottom-left subtle node/edge count
+        let vis_count = visible.iter().filter(|&&v| v).count();
+        painter.text(
+            pos2(rect.left() + 16.0, rect.bottom() - 14.0),
+            Align2::LEFT_CENTER,
+            format!("{vis_count} nodes · {} links", self.edges.len()),
+            FontId::monospace(11.0),
+            palette.faint,
+        );
+
+        // Top-right floating gear button + translucent dark filter/display popover
+        let gear_area_pos = pos2(rect.right() - 44.0, rect.top() + 12.0);
+        egui::Area::new(ui.id().with("graph_gear_btn"))
+            .order(egui::Order::Middle)
+            .fixed_pos(gear_area_pos)
+            .show(ui.ctx(), |ui| {
+                let bg = Color32::from_rgba_unmultiplied(
+                    palette.bg_secondary.r(),
+                    palette.bg_secondary.g(),
+                    palette.bg_secondary.b(),
+                    232,
+                );
+                Frame::new()
+                    .fill(bg)
+                    .stroke(Stroke::new(1.0_f32, palette.border_subtle))
+                    .corner_radius(CornerRadius::same(6))
+                    .inner_margin(Margin::same(1))
+                    .show(ui, |ui| {
+                        if icon_button(
+                            ui,
+                            Icon::Settings,
+                            28.0,
+                            15.0,
+                            self.settings_open,
+                            "Graph display & filters",
+                            palette,
+                        )
+                        .clicked()
+                        {
+                            self.settings_open = !self.settings_open;
+                        }
+                    });
+            });
+
+        if self.settings_open {
+            let pop_w = 248.0;
+            let pop_pos = pos2(rect.right() - pop_w - 14.0, rect.top() + 48.0);
+            egui::Area::new(ui.id().with("graph_popover"))
+                .order(egui::Order::Foreground)
+                .fixed_pos(pop_pos)
+                .show(ui.ctx(), |ui| {
+                    let bg = Color32::from_rgba_unmultiplied(
+                        palette.bg_secondary.r(),
+                        palette.bg_secondary.g(),
+                        palette.bg_secondary.b(),
+                        240,
+                    );
+                    Frame::new()
+                        .fill(bg)
+                        .stroke(Stroke::new(1.0_f32, palette.border_subtle))
+                        .corner_radius(CornerRadius::same(8))
+                        .inner_margin(Margin::same(12))
+                        .shadow(egui::epaint::Shadow {
+                            offset: [0, 8],
+                            blur: 24,
+                            spread: 0,
+                            color: Color32::from_black_alpha(120),
+                        })
+                        .show(ui, |ui| {
+                            ui.set_width(pop_w - 24.0);
+                            ui.label(
+                                egui::RichText::new("Filters")
+                                    .size(12.0)
+                                    .strong()
+                                    .color(palette.text),
+                            );
+                            ui.add_space(4.0);
+                            ui.add(
+                                TextEdit::singleline(&mut self.filter_query)
+                                    .hint_text("Filter files or #tag…")
+                                    .desired_width(ui.available_width()),
+                            );
+                            ui.add_space(4.0);
+                            ui.checkbox(&mut self.show_orphans, "Orphans");
+                            ui.checkbox(&mut self.show_ghosts, "Unresolved links");
+                            ui.checkbox(&mut self.color_by_tag, "Color by #tag");
+
+                            ui.add_space(6.0);
+                            ui.separator();
+                            ui.add_space(4.0);
+                            ui.label(
+                                egui::RichText::new("Display")
+                                    .size(12.0)
+                                    .strong()
+                                    .color(palette.text),
+                            );
+                            ui.add_space(2.0);
+                            ui.label(
+                                egui::RichText::new("Node size")
+                                    .small()
+                                    .color(palette.muted),
+                            );
+                            ui.add(
+                                egui::Slider::new(&mut self.node_scale, 0.6..=1.8)
+                                    .show_value(false),
+                            );
+                            ui.label(
+                                egui::RichText::new("Link distance")
+                                    .small()
+                                    .color(palette.muted),
+                            );
+                            ui.add(
+                                egui::Slider::new(&mut self.link_distance, 60.0..=220.0)
+                                    .show_value(false),
+                            );
+                            ui.label(
+                                egui::RichText::new("Repulsion")
+                                    .small()
+                                    .color(palette.muted),
+                            );
+                            ui.add(
+                                egui::Slider::new(&mut self.repulsion, 1500.0..=12000.0)
+                                    .show_value(false),
+                            );
+                            ui.add_space(6.0);
+                            if ui
+                                .add_sized(
+                                    [ui.available_width(), 24.0],
+                                    egui::Button::new("Reset View")
+                                        .fill(palette.elevated)
+                                        .stroke(Stroke::new(1.0_f32, palette.border)),
+                                )
+                                .clicked()
+                            {
+                                self.reset_view();
+                            }
+                        });
+                });
         }
 
         clicked_path
@@ -402,14 +550,14 @@ pub fn show_local_graph(
     center_path: &str,
 ) -> Option<String> {
     let mut clicked = None;
-    let size = vec2(ui.available_width(), 190.0);
+    let size = vec2(ui.available_width(), 200.0);
     let (rect, response) = ui.allocate_exact_size(size, Sense::click());
     let painter = ui.painter_at(rect);
 
-    painter.rect_filled(rect, 6.0, palette.bg_primary);
+    painter.rect_filled(rect, 8.0, palette.bg_primary);
     painter.rect_stroke(
         rect,
-        6.0,
+        8.0,
         Stroke::new(1.0_f32, palette.border),
         egui::StrokeKind::Inside,
     );
@@ -439,29 +587,54 @@ pub fn show_local_graph(
     let radius = (rect.width().min(rect.height()) * 0.34).max(40.0);
     let ptr = response.hover_pos();
 
+    let edge_color = if palette.is_dark {
+        Color32::from_rgb(58, 58, 58)
+    } else {
+        palette.border
+    };
+
     // Draw edges & neighbor nodes
     let count = neighbors.len();
     for (i, nb) in neighbors.iter().enumerate() {
-        let angle = (i as f32 / count.max(1) as f32) * std::f32::consts::TAU - std::f32::consts::FRAC_PI_2;
+        let angle = (i as f32 / count.max(1) as f32) * std::f32::consts::TAU
+            - std::f32::consts::FRAC_PI_2;
         let np = pos2(c.x + angle.cos() * radius, c.y + angle.sin() * radius);
-        painter.line_segment([c, np], Stroke::new(1.0, palette.border));
+        painter.line_segment(
+            [c, np],
+            Stroke::new(1.0, edge_color),
+        );
 
         let hovered = ptr.is_some_and(|p| p.distance(np) <= 10.0);
         if response.clicked() && hovered {
             clicked = Some(nb.path.clone());
         }
 
+        if hovered {
+            painter.circle_filled(
+                np,
+                10.0,
+                Color32::from_rgba_unmultiplied(
+                    palette.accent_bright.r(),
+                    palette.accent_bright.g(),
+                    palette.accent_bright.b(),
+                    45,
+                ),
+            );
+        }
+
         let color = if nb.is_ghost {
             palette.faint
         } else if hovered {
             palette.accent_bright
+        } else if palette.is_dark {
+            Color32::from_rgb(136, 136, 136)
         } else {
             palette.muted
         };
-        painter.circle_filled(np, if hovered { 5.5 } else { 4.2 }, color);
+        painter.circle_filled(np, if hovered { 5.4 } else { 4.2 }, color);
         let short: String = nb.title.chars().take(12).collect();
         painter.text(
-            pos2(np.x, np.y + 10.0),
+            pos2(np.x, np.y + 11.0),
             Align2::CENTER_CENTER,
             short,
             FontId::proportional(9.5),
@@ -469,20 +642,25 @@ pub fn show_local_graph(
         );
     }
 
-    // Center node
+    // Center node with soft accent glow
     painter.circle_filled(
         c,
         13.0,
-        Color32::from_rgba_unmultiplied(palette.accent.r(), palette.accent.g(), palette.accent.b(), 55),
+        Color32::from_rgba_unmultiplied(
+            palette.accent_bright.r(),
+            palette.accent_bright.g(),
+            palette.accent_bright.b(),
+            48,
+        ),
     );
-    painter.circle_filled(c, 6.5, palette.accent_bright);
+    painter.circle_filled(c, 6.2, palette.accent_bright);
     let title = center_path
         .rsplit('/')
         .next()
         .unwrap_or(center_path)
         .trim_end_matches(".md");
     painter.text(
-        pos2(c.x, c.y + 14.0),
+        pos2(c.x, c.y + 15.0),
         Align2::CENTER_CENTER,
         title,
         FontId::proportional(10.5),

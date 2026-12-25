@@ -433,7 +433,7 @@ pub fn extract_tags(content: &str) -> Vec<String> {
     tags
 }
 
-/// Extract Logseq/Obsidian block reference markers like `((block-id))`.
+/// Extract block reference markers like `((block-id))`.
 pub fn extract_block_ids(content: &str) -> Vec<String> {
     let mut ids = Vec::new();
     let mut in_fence = false;

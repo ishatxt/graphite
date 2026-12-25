@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { AppShowcaseFrame, THEME_PALETTES, type ThemePalette } from './AppShowcaseFrame';
 
 export function ThemePlayground() {
-  const [selectedId, setSelectedId] = useState<ThemePalette['id']>('obsidian-dark');
+  const [selectedId, setSelectedId] = useState<ThemePalette['id']>('graphite-dark');
   const activeTheme =
     THEME_PALETTES.find((t) => t.id === selectedId) ?? THEME_PALETTES[0];
 
@@ -25,12 +25,12 @@ export function ThemePlayground() {
           <p className="font-mono-tabular mb-3 text-[12px] font-medium tracking-wider text-[#a882ff] uppercase">
             Live Theme Playground
           </p>
-          <h2 className="text-[32px] font-bold tracking-tight text-[#dcddde] md:text-[42px] md:leading-[1.12]">
-            Four precision palettes. One CSS engine.
+          <h2 className="text-[32px] font-bold tracking-tight text-[#dadada] md:text-[42px] md:leading-[1.12]">
+            Four precision palettes. One TOML engine.
           </h2>
           <p className="mt-3 text-[15px] leading-relaxed text-[#999999]">
             Switch themes in real time and watch every pane, border, code block, and local
-            graph node morph smoothly via CSS custom properties.
+            graph node morph smoothly via Graphite&apos;s native TOML theme tokens.
           </p>
         </div>
 

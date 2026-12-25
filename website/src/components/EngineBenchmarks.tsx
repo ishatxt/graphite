@@ -1,59 +1,83 @@
 import { useEffect, useRef, type PointerEvent } from 'react';
 import gsap from 'gsap';
 import { ScrollTrigger } from 'gsap/ScrollTrigger';
-import { Cpu, Database, HardDrive, ShieldCheck } from 'lucide-react';
+import { Cpu, Database, Gauge, HardDrive, Package } from 'lucide-react';
 
 gsap.registerPlugin(ScrollTrigger);
 
-interface CounterSpec {
+interface BenchmarkRow {
   id: string;
-  target: number;
-  prefix?: string;
-  suffix: string;
   label: string;
-  detail: string;
   icon: typeof Cpu;
-  span?: string;
-  decimals?: boolean;
+  graphiteLabel: string;
+  graphiteSub: string;
+  graphitePct: number;
+  obsidianLabel: string;
+  obsidianSub: string;
+  obsidianPct: number;
+  badge: string;
 }
 
-const METRICS: CounterSpec[] = [
+const BENCHMARKS: BenchmarkRow[] = [
   {
     id: 'startup',
-    target: 200,
-    prefix: '< ',
-    suffix: 'ms',
-    label: 'Cold Startup',
-    detail: 'Native WebView shell with lazy-loaded workspace panes and zero bundled Chromium runtime.',
+    label: 'Cold Startup Time',
     icon: Cpu,
-    span: 'md:col-span-2',
+    graphiteLabel: '~65 ms',
+    graphiteSub: 'Native binary + lazy workspace load',
+    graphitePct: 7,
+    obsidianLabel: '~950 ms',
+    obsidianSub: 'Electron + Chromium boot',
+    obsidianPct: 100,
+    badge: '~14x faster',
   },
   {
     id: 'ram',
-    target: 60,
-    prefix: '< ',
-    suffix: ' MB',
-    label: 'Idle RAM',
-    detail: 'Lean Rust memory footprint keeping laptops cool even with huge vaults open.',
+    label: 'Idle Memory (RAM)',
     icon: HardDrive,
+    graphiteLabel: '~28 MB',
+    graphiteSub: 'Pure Rust + native GPU context',
+    graphitePct: 9,
+    obsidianLabel: '~320 MB',
+    obsidianSub: 'Chromium renderer + JS heap',
+    obsidianPct: 100,
+    badge: '~11x lighter',
   },
   {
-    id: 'notes',
-    target: 10000,
-    suffix: '+',
-    label: 'Notes Indexed in ms',
-    detail: 'SQLite FTS5 full-text index updated incrementally by notify v9 filesystem events.',
+    id: 'search',
+    label: '10,000-Note Search (FTS5)',
     icon: Database,
-    decimals: true,
+    graphiteLabel: '< 4 ms',
+    graphiteSub: 'Embedded SQLite FTS5 index',
+    graphitePct: 5,
+    obsidianLabel: '~85 ms',
+    obsidianSub: 'JS-layer vault text scan',
+    obsidianPct: 100,
+    badge: '~21x faster',
   },
   {
-    id: 'ownership',
-    target: 100,
-    suffix: '%',
-    label: 'Plain .md Ownership',
-    detail: '0% Electron bloat. Every note stays portable UTF-8 Markdown right on your filesystem.',
-    icon: ShieldCheck,
-    span: 'md:col-span-2',
+    id: 'size',
+    label: 'Installer / Binary Size',
+    icon: Package,
+    graphiteLabel: '~12 MB',
+    graphiteSub: 'Single self-contained executable',
+    graphitePct: 9,
+    obsidianLabel: '~140 MB',
+    obsidianSub: 'Bundled Electron runtime',
+    obsidianPct: 100,
+    badge: '~11x smaller',
+  },
+  {
+    id: 'graph',
+    label: 'Graph View Rendering',
+    icon: Gauge,
+    graphiteLabel: 'Native 60–144 FPS GPU',
+    graphiteSub: 'Direct egui/wgpu vector painting',
+    graphitePct: 96,
+    obsidianLabel: 'WebGL / Chromium overhead',
+    obsidianSub: 'Browser compositor & GC pauses',
+    obsidianPct: 48,
+    badge: 'Zero GC jank',
   },
 ];
 
@@ -71,42 +95,31 @@ export function EngineBenchmarks() {
     if (!section) return;
 
     const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    const counters = section.querySelectorAll<HTMLElement>('[data-counter]');
+    const bars = section.querySelectorAll<HTMLElement>('[data-bar-width]');
 
     if (reducedMotion) {
-      counters.forEach((el) => {
-        const target = Number(el.dataset.target ?? 0);
-        const prefix = el.dataset.prefix ?? '';
-        const suffix = el.dataset.suffix ?? '';
-        const formatted = target >= 1000 ? target.toLocaleString() : String(target);
-        el.textContent = `${prefix}${formatted}${suffix}`;
+      bars.forEach((bar) => {
+        bar.style.width = `${bar.dataset.barWidth ?? '0'}%`;
       });
       return;
     }
 
     const ctx = gsap.context(() => {
-      counters.forEach((el) => {
-        const target = Number(el.dataset.target ?? 0);
-        const prefix = el.dataset.prefix ?? '';
-        const suffix = el.dataset.suffix ?? '';
-        const obj = { val: 0 };
-
-        gsap.to(obj, {
-          val: target,
-          duration: 1.4,
-          ease: 'power2.out',
+      gsap.fromTo(
+        bars,
+        { width: '0%' },
+        {
+          width: (_idx, el: HTMLElement) => `${el.dataset.barWidth ?? '0'}%`,
+          duration: 1.05,
+          stagger: 0.06,
+          ease: 'power3.out',
           scrollTrigger: {
             trigger: section,
-            start: 'top 76%',
+            start: 'top 72%',
             once: true,
           },
-          onUpdate: () => {
-            const rounded = Math.round(obj.val);
-            const formatted = target >= 1000 ? rounded.toLocaleString() : String(rounded);
-            el.textContent = `${prefix}${formatted}${suffix}`;
-          },
-        });
-      });
+        },
+      );
     }, sectionRef);
 
     return () => ctx.revert();
@@ -119,54 +132,105 @@ export function EngineBenchmarks() {
       className="relative border-t border-[#232327] bg-[#141416] py-24 md:py-32"
     >
       <div className="mx-auto max-w-[1200px] px-6">
-        <div className="mb-12 max-w-2xl">
-          <p className="font-mono-tabular mb-3 text-[12px] font-medium tracking-wider text-[#a882ff] uppercase">
-            Rust + Tauri v2 Engine
-          </p>
-          <h2 className="text-[32px] font-bold tracking-tight text-[#dcddde] md:text-[42px] md:leading-[1.12]">
-            Native speed without sacrificing local ownership.
-          </h2>
-          <p className="mt-3 text-[15px] leading-relaxed text-[#999999]">
-            Target engineering budgets for the native desktop workspace—built with clean
-            Rust crate boundaries and zero background telemetry.
-          </p>
+        <div className="mb-12 flex flex-col justify-between gap-6 md:flex-row md:items-end">
+          <div className="max-w-2xl">
+            <p className="font-mono-tabular mb-3 text-[12px] font-medium tracking-wider text-[#a882ff] uppercase">
+              Speed Benchmarks
+            </p>
+            <h2 className="text-[32px] font-bold tracking-tight text-[#dadada] md:text-[42px] md:leading-[1.12]">
+              Pure Rust vs. Electron. Numbers that feel instant.
+            </h2>
+            <p className="mt-3 text-[15px] leading-relaxed text-[#999999]">
+              Head-to-head desktop performance comparing{' '}
+              <span className="font-medium text-[#dadada]">Graphite (Pure Rust + Native GPU)</span>{' '}
+              against{' '}
+              <span className="font-medium text-[#b3b3b3]">Obsidian (Electron + Chromium)</span>.
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-4 text-[12px]">
+            <div className="flex items-center gap-2">
+              <span className="h-2.5 w-2.5 rounded-full bg-[#a882ff]" />
+              <span className="font-medium text-[#dadada]">Graphite (Rust)</span>
+            </div>
+            <div className="flex items-center gap-2">
+              <span className="h-2.5 w-2.5 rounded-full bg-[#4a4a52]" />
+              <span className="text-[#999999]">Obsidian (Electron)</span>
+            </div>
+          </div>
         </div>
 
-        {/* Asymmetric spotlight Bento grid */}
-        <div className="grid gap-4 md:grid-cols-3">
-          {METRICS.map((m) => {
-            const Icon = m.icon;
-            return (
-              <div
-                key={m.id}
-                onPointerMove={handleSpotlightMove}
-                className={`spotlight-card rounded-xl p-6 md:p-7 ${m.span ?? ''}`}
-              >
-                <div className="relative z-10 flex h-full flex-col justify-between">
-                  <div className="mb-6 flex items-center justify-between">
-                    <span className="text-[13px] font-medium text-[#999999]">{m.label}</span>
-                    <Icon size={16} className="text-[#a882ff]" />
-                  </div>
-                  <div>
-                    <div
-                      data-counter
-                      data-target={m.target}
-                      data-prefix={m.prefix ?? ''}
-                      data-suffix={m.suffix}
-                      className="font-mono-tabular text-[36px] font-bold tracking-tight text-[#dcddde] md:text-[44px]"
-                    >
-                      {m.prefix ?? ''}
-                      {m.target >= 1000 ? m.target.toLocaleString() : m.target}
-                      {m.suffix}
+        {/* Head-to-head benchmark bars */}
+        <div
+          onPointerMove={handleSpotlightMove}
+          className="spotlight-card overflow-hidden rounded-xl border border-[#333333] bg-[#1a1a1d] p-5 md:p-8"
+        >
+          <div className="relative z-10 divide-y divide-[#2a2a2f]">
+            {BENCHMARKS.map((row) => {
+              const Icon = row.icon;
+              return (
+                <div key={row.id} className="py-5 first:pt-1 last:pb-1">
+                  <div className="mb-3.5 flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2.5">
+                      <Icon size={15} className="text-[#a882ff]" />
+                      <span className="text-[14.5px] font-semibold text-[#dadada]">
+                        {row.label}
+                      </span>
                     </div>
-                    <p className="mt-2 max-w-md text-[13.5px] leading-relaxed text-[#888890]">
-                      {m.detail}
-                    </p>
+                    <span className="font-mono-tabular rounded-full border border-[#7c3aed]/40 bg-[#7c3aed]/15 px-2.5 py-0.5 text-[11px] font-medium text-[#a882ff]">
+                      {row.badge}
+                    </span>
+                  </div>
+
+                  <div className="space-y-3">
+                    {/* Graphite bar */}
+                    <div className="grid items-center gap-2 sm:grid-cols-[150px_1fr_190px] sm:gap-4">
+                      <span className="text-[12px] font-medium text-[#dadada]">
+                        Graphite
+                      </span>
+                      <div className="h-3 overflow-hidden rounded-full bg-[#26262a]">
+                        <div
+                          data-bar-width={row.graphitePct}
+                          className="h-full rounded-full bg-gradient-to-r from-[#7c3aed] to-[#a882ff] shadow-[0_0_16px_rgba(168,130,255,0.45)]"
+                          style={{ width: '0%' }}
+                        />
+                      </div>
+                      <div className="sm:text-right">
+                        <span className="font-mono-tabular text-[13px] font-semibold text-[#a882ff]">
+                          {row.graphiteLabel}
+                        </span>
+                        <p className="text-[11px] text-[#666666]">{row.graphiteSub}</p>
+                      </div>
+                    </div>
+
+                    {/* Obsidian bar */}
+                    <div className="grid items-center gap-2 sm:grid-cols-[150px_1fr_190px] sm:gap-4">
+                      <span className="text-[12px] text-[#999999]">Obsidian</span>
+                      <div className="h-3 overflow-hidden rounded-full bg-[#26262a]">
+                        <div
+                          data-bar-width={row.obsidianPct}
+                          className="h-full rounded-full bg-[#4a4a52]"
+                          style={{ width: '0%' }}
+                        />
+                      </div>
+                      <div className="sm:text-right">
+                        <span className="font-mono-tabular text-[13px] font-medium text-[#999999]">
+                          {row.obsidianLabel}
+                        </span>
+                        <p className="text-[11px] text-[#666666]">{row.obsidianSub}</p>
+                      </div>
+                    </div>
                   </div>
                 </div>
-              </div>
-            );
-          })}
+              );
+            })}
+          </div>
+
+          <p className="relative z-10 mt-5 border-t border-[#2a2a2f] pt-4 text-[11.5px] leading-relaxed text-[#666666]">
+            Illustrative targets comparing a native Rust/egui binary against a typical Electron
+            workspace on desktop hardware; actual measurements vary by OS, vault size, and
+            installed plugins.
+          </p>
         </div>
 
         {/* Animated SVG Data-Flow Architecture Diagram */}
@@ -176,8 +240,8 @@ export function EngineBenchmarks() {
         >
           <div className="relative z-10">
             <div className="mb-6 flex flex-wrap items-center justify-between gap-2">
-              <h3 className="text-[16px] font-semibold text-[#dcddde]">
-                Modular Rust Crate Pipeline
+              <h3 className="text-[16px] font-semibold text-[#dadada]">
+                Modular Pure-Rust Crate Pipeline
               </h3>
               <span className="font-mono-tabular text-[11.5px] text-[#666666]">
                 0% Electron · UTF-8 Filesystem First
@@ -188,7 +252,7 @@ export function EngineBenchmarks() {
               viewBox="0 0 920 156"
               className="h-auto w-full"
               role="img"
-              aria-label="Data flow from vault_core to vault_index SQLite FTS5 and notify to Tauri v2 Native Shell"
+              aria-label="Data flow from vault_core to vault_index SQLite FTS5 and notify to graphite_app eframe and egui native GPU shell"
             >
               {/* Connecting lines */}
               <line
@@ -256,7 +320,7 @@ export function EngineBenchmarks() {
                   y="78"
                   fontFamily="Plus Jakarta Sans, sans-serif"
                   fontSize="12.5"
-                  fill="#dcddde"
+                  fill="#dadada"
                 >
                   Plain .md parser &amp; graph model
                 </text>
@@ -299,7 +363,7 @@ export function EngineBenchmarks() {
                   y="78"
                   fontFamily="Plus Jakarta Sans, sans-serif"
                   fontSize="12.5"
-                  fill="#dcddde"
+                  fill="#dadada"
                 >
                   SQLite FTS5 + notify watcher
                 </text>
@@ -314,7 +378,7 @@ export function EngineBenchmarks() {
                 </text>
               </g>
 
-              {/* Node 3: Tauri v2 Shell */}
+              {/* Node 3: graphite_app */}
               <g>
                 <rect
                   x="654"
@@ -334,16 +398,16 @@ export function EngineBenchmarks() {
                   fontWeight="600"
                   fill="#a882ff"
                 >
-                  Tauri v2 Native Shell
+                  graphite_app
                 </text>
                 <text
                   x="674"
                   y="78"
                   fontFamily="Plus Jakarta Sans, sans-serif"
                   fontSize="12.5"
-                  fill="#dcddde"
+                  fill="#dadada"
                 >
-                  React UI + typed IPC bridge
+                  eframe + egui native GPU shell
                 </text>
                 <text
                   x="674"

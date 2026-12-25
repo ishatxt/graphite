@@ -382,7 +382,7 @@ pub fn ensure_sample_vault(vault_root: &Path) -> Result<bool, CoreError> {
     create_note(
         vault_root,
         "Welcome.md",
-        "---\ntags: [welcome, graphite]\naliases: Home, Start Here\nstatus: evergreen\n---\n# Welcome to Graphite\n\nGraphite is a **100% pure Rust** local-first Markdown knowledge base built with `eframe`, `egui`, `pulldown-cmark`, and SQLite FTS5.\n\n> [!tip] Fast Navigation\n> Press `Ctrl+O` for Quick Switcher, `Ctrl+P` for Command Palette, and `Ctrl+G` for the GPU Graph View.\n\n## Explore Your Vault\n- [[Rust Core Engine]] — AST parser, atomic saves, and link-safe renaming\n- [[Outliner Workflows]] — Logseq-style task cycling and bullet folding\n- [[Architecture/Search Index]] — Parallel scanning and live filesystem watching\n\n## Quick Tasks\n- TODO [#A] Add your own notes or open an existing vault folder\n- DOING Explore [[Graph View]] neighbor highlighting\n- DONE Launch Graphite native binary\n\n#knowledge/local-first #rust\n",
+        "---\ntags: [welcome, graphite]\naliases: Home, Start Here\nstatus: evergreen\n---\n# Welcome to Graphite\n\nGraphite is a **100% pure Rust** local-first Markdown knowledge base built with `eframe`, `egui`, `pulldown-cmark`, and SQLite FTS5.\n\n> [!tip] Fast Navigation\n> Press `Ctrl+O` for Quick Switcher, `Ctrl+P` for Command Palette, and `Ctrl+G` for the GPU Graph View.\n\n## Explore Your Vault\n- [[Rust Core Engine]] — AST parser, atomic saves, and link-safe renaming\n- [[Outliner Workflows]] — Structured task cycling and bullet folding\n- [[Architecture/Search Index]] — Parallel scanning and live filesystem watching\n\n## Quick Tasks\n- TODO [#A] Add your own notes or open an existing vault folder\n- DOING Explore [[Graph View]] neighbor highlighting\n- DONE Launch Graphite native binary\n\n#knowledge/local-first #rust\n",
     )?;
 
     create_note(
@@ -394,7 +394,7 @@ pub fn ensure_sample_vault(vault_root: &Path) -> Result<bool, CoreError> {
     create_note(
         vault_root,
         "Outliner Workflows.md",
-        "---\ntags: [workflows, outliner]\nstatus: active\n---\n# Outliner Workflows\n\nCombine Obsidian-style Markdown notes with Logseq-style outliner blocks and task states.\n\n- NOW [#A] Review [[Rust Core Engine]] architecture notes\n  - TODO Test `Tab` / `Shift+Tab` bullet nesting\n  - DONE Wire `TODO -> DOING -> DONE` cycling\n- LATER Draft weekly synthesis referencing [[Welcome]]\n\n## Block References\nEvery important idea can carry a stable block marker ((workflow-01)).\n\n#workflows/logseq\n",
+        "---\ntags: [workflows, outliner]\nstatus: active\n---\n# Outliner Workflows\n\nCombine linked Markdown notes with structured outliner blocks and task states.\n\n- NOW [#A] Review [[Rust Core Engine]] architecture notes\n  - TODO Test `Tab` / `Shift+Tab` bullet nesting\n  - DONE Wire `TODO -> DOING -> DONE` cycling\n- LATER Draft weekly synthesis referencing [[Welcome]]\n\n## Block References\nEvery important idea can carry a stable block marker ((workflow-01)).\n\n#workflows/outliner\n",
     )?;
 
     create_note(

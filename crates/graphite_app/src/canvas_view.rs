@@ -38,7 +38,7 @@ impl CanvasViewState {
         self.pan = Vec2::ZERO;
     }
 
-    /// Render an Obsidian-compatible JSON Canvas (`.canvas`) board.
+    /// Render a JSON Canvas (`.canvas`) spatial board.
     pub fn show(
         &mut self,
         ui: &mut Ui,

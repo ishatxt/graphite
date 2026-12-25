@@ -123,7 +123,7 @@ impl GraphitePlugin for CalloutHelperPlugin {
             name: "Quick Callout Inserter".to_string(),
             version: "1.0.0".to_string(),
             author: "Graphite Core".to_string(),
-            description: "Registers a command to append a clean Obsidian-style tip callout block.".to_string(),
+            description: "Registers a command to append a styled tip callout block.".to_string(),
             enabled: false,
         }
     }

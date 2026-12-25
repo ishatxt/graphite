@@ -16,14 +16,56 @@ pub enum ThemeError {
     Json(#[from] serde_json::Error),
 }
 
+fn default_tab_bar() -> String {
+    "#232323".to_string()
+}
+fn default_active_item() -> String {
+    "#323232".to_string()
+}
+fn default_border_subtle() -> String {
+    "#3f3f3f".to_string()
+}
+fn default_text_secondary() -> String {
+    "#b3b3b3".to_string()
+}
+fn default_red() -> String {
+    "#fb464c".to_string()
+}
+fn default_orange() -> String {
+    "#e9973f".to_string()
+}
+fn default_yellow() -> String {
+    "#e0de71".to_string()
+}
+fn default_green() -> String {
+    "#44cf6e".to_string()
+}
+fn default_cyan() -> String {
+    "#53dfdd".to_string()
+}
+fn default_blue() -> String {
+    "#027aff".to_string()
+}
+fn default_pink() -> String {
+    "#fa99cd".to_string()
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct ThemeColors {
     pub background_primary: String,
     pub background_secondary: String,
     pub ribbon_background: String,
+    #[serde(default = "default_tab_bar")]
+    pub tab_bar_background: String,
     pub surface_elevated: String,
+    #[serde(default = "default_active_item")]
+    pub bg_active_item: String,
     pub border: String,
+    #[serde(default = "default_border_subtle")]
+    pub border_subtle: String,
     pub text_primary: String,
+    #[serde(default = "default_text_secondary")]
+    pub text_secondary: String,
     pub text_muted: String,
     pub text_faint: String,
     pub accent: String,
@@ -33,6 +75,20 @@ pub struct ThemeColors {
     pub callout_warning: String,
     pub callout_tip: String,
     pub danger: String,
+    #[serde(default = "default_red")]
+    pub red: String,
+    #[serde(default = "default_orange")]
+    pub orange: String,
+    #[serde(default = "default_yellow")]
+    pub yellow: String,
+    #[serde(default = "default_green")]
+    pub green: String,
+    #[serde(default = "default_cyan")]
+    pub cyan: String,
+    #[serde(default = "default_blue")]
+    pub blue: String,
+    #[serde(default = "default_pink")]
+    pub pink: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -53,64 +109,86 @@ pub struct GraphiteTheme {
 }
 
 impl GraphiteTheme {
-    pub fn obsidian_dark() -> Self {
+    pub fn graphite_dark() -> Self {
         Self {
-            name: "Obsidian Dark".to_string(),
+            name: "Graphite Dark".to_string(),
             is_dark: true,
             colors: ThemeColors {
                 background_primary: "#1e1e1e".to_string(),
                 background_secondary: "#262626".to_string(),
                 ribbon_background: "#212121".to_string(),
-                surface_elevated: "#2c2c30".to_string(),
+                tab_bar_background: "#232323".to_string(),
+                surface_elevated: "#2e2e2e".to_string(),
+                bg_active_item: "#323232".to_string(),
                 border: "#333333".to_string(),
-                text_primary: "#dcddde".to_string(),
+                border_subtle: "#3f3f3f".to_string(),
+                text_primary: "#dadada".to_string(),
+                text_secondary: "#b3b3b3".to_string(),
                 text_muted: "#999999".to_string(),
                 text_faint: "#666666".to_string(),
                 accent: "#7c3aed".to_string(),
                 accent_bright: "#a882ff".to_string(),
-                selection: "#3b2c5a".to_string(),
-                callout_info: "#60a5fa".to_string(),
-                callout_warning: "#fbbf24".to_string(),
-                callout_tip: "#34d399".to_string(),
-                danger: "#ef4444".to_string(),
+                selection: "#7c3aed".to_string(),
+                callout_info: "#027aff".to_string(),
+                callout_warning: "#e9973f".to_string(),
+                callout_tip: "#44cf6e".to_string(),
+                danger: "#fb464c".to_string(),
+                red: "#fb464c".to_string(),
+                orange: "#e9973f".to_string(),
+                yellow: "#e0de71".to_string(),
+                green: "#44cf6e".to_string(),
+                cyan: "#53dfdd".to_string(),
+                blue: "#027aff".to_string(),
+                pink: "#fa99cd".to_string(),
             },
             metrics: ThemeMetrics {
-                font_size: 15.0,
+                font_size: 16.0,
                 mono_font_size: 13.5,
-                line_width: 780.0,
+                line_width: 700.0,
                 border_radius: 6.0,
-                sidebar_spacing: 6.0,
+                sidebar_spacing: 4.0,
             },
         }
     }
 
-    pub fn obsidian_light() -> Self {
+    pub fn graphite_light() -> Self {
         Self {
-            name: "Obsidian Light".to_string(),
+            name: "Graphite Light".to_string(),
             is_dark: false,
             colors: ThemeColors {
                 background_primary: "#ffffff".to_string(),
-                background_secondary: "#f2f2f4".to_string(),
-                ribbon_background: "#e9e9ec".to_string(),
-                surface_elevated: "#e4e4e8".to_string(),
-                border: "#d4d4d8".to_string(),
-                text_primary: "#1f2024".to_string(),
-                text_muted: "#5e6068".to_string(),
-                text_faint: "#8e919a".to_string(),
-                accent: "#6d28d9".to_string(),
-                accent_bright: "#7c3aed".to_string(),
-                selection: "#ddd6fe".to_string(),
-                callout_info: "#2563eb".to_string(),
+                background_secondary: "#f6f6f6".to_string(),
+                ribbon_background: "#fcfcfc".to_string(),
+                tab_bar_background: "#f6f6f6".to_string(),
+                surface_elevated: "#efefef".to_string(),
+                bg_active_item: "#e8e8e8".to_string(),
+                border: "#e4e4e4".to_string(),
+                border_subtle: "#d4d4d4".to_string(),
+                text_primary: "#222222".to_string(),
+                text_secondary: "#444444".to_string(),
+                text_muted: "#707070".to_string(),
+                text_faint: "#9a9a9a".to_string(),
+                accent: "#7852ee".to_string(),
+                accent_bright: "#7852ee".to_string(),
+                selection: "#7852ee".to_string(),
+                callout_info: "#027aff".to_string(),
                 callout_warning: "#d97706".to_string(),
-                callout_tip: "#059669".to_string(),
-                danger: "#dc2626".to_string(),
+                callout_tip: "#16a34a".to_string(),
+                danger: "#e11d48".to_string(),
+                red: "#e11d48".to_string(),
+                orange: "#d97706".to_string(),
+                yellow: "#ca8a04".to_string(),
+                green: "#16a34a".to_string(),
+                cyan: "#0891b2".to_string(),
+                blue: "#027aff".to_string(),
+                pink: "#db2777".to_string(),
             },
             metrics: ThemeMetrics {
-                font_size: 15.0,
+                font_size: 16.0,
                 mono_font_size: 13.5,
-                line_width: 780.0,
+                line_width: 700.0,
                 border_radius: 6.0,
-                sidebar_spacing: 6.0,
+                sidebar_spacing: 4.0,
             },
         }
     }
@@ -121,27 +199,38 @@ impl GraphiteTheme {
             is_dark: true,
             colors: ThemeColors {
                 background_primary: "#2e3440".to_string(),
-                background_secondary: "#292e39".to_string(),
+                background_secondary: "#242933".to_string(),
                 ribbon_background: "#242933".to_string(),
+                tab_bar_background: "#242933".to_string(),
                 surface_elevated: "#3b4252".to_string(),
+                bg_active_item: "#434c5e".to_string(),
                 border: "#434c5e".to_string(),
+                border_subtle: "#4c566a".to_string(),
                 text_primary: "#eceff4".to_string(),
+                text_secondary: "#d8dee9".to_string(),
                 text_muted: "#aeb7c6".to_string(),
                 text_faint: "#6c7789".to_string(),
                 accent: "#5e81ac".to_string(),
                 accent_bright: "#88c0d0".to_string(),
-                selection: "#3b4c63".to_string(),
+                selection: "#88c0d0".to_string(),
                 callout_info: "#81a1c1".to_string(),
                 callout_warning: "#ebcb8b".to_string(),
                 callout_tip: "#a3be8c".to_string(),
                 danger: "#bf616a".to_string(),
+                red: "#bf616a".to_string(),
+                orange: "#d08770".to_string(),
+                yellow: "#ebcb8b".to_string(),
+                green: "#a3be8c".to_string(),
+                cyan: "#88c0d0".to_string(),
+                blue: "#81a1c1".to_string(),
+                pink: "#b48ead".to_string(),
             },
             metrics: ThemeMetrics {
-                font_size: 15.0,
+                font_size: 16.0,
                 mono_font_size: 13.5,
-                line_width: 780.0,
+                line_width: 700.0,
                 border_radius: 6.0,
-                sidebar_spacing: 6.0,
+                sidebar_spacing: 4.0,
             },
         }
     }
@@ -153,34 +242,45 @@ impl GraphiteTheme {
             colors: ThemeColors {
                 background_primary: "#282a36".to_string(),
                 background_secondary: "#21222c".to_string(),
-                ribbon_background: "#1c1d26".to_string(),
-                surface_elevated: "#343746".to_string(),
+                ribbon_background: "#21222c".to_string(),
+                tab_bar_background: "#21222c".to_string(),
+                surface_elevated: "#44475a".to_string(),
+                bg_active_item: "#383a59".to_string(),
                 border: "#44475a".to_string(),
+                border_subtle: "#6272a4".to_string(),
                 text_primary: "#f8f8f2".to_string(),
+                text_secondary: "#dcdde4".to_string(),
                 text_muted: "#a8afc9".to_string(),
                 text_faint: "#6272a4".to_string(),
                 accent: "#9580ff".to_string(),
                 accent_bright: "#bd93f9".to_string(),
-                selection: "#44475a".to_string(),
+                selection: "#bd93f9".to_string(),
                 callout_info: "#8be9fd".to_string(),
                 callout_warning: "#f1fa8c".to_string(),
                 callout_tip: "#50fa7b".to_string(),
                 danger: "#ff5555".to_string(),
+                red: "#ff5555".to_string(),
+                orange: "#ffb86c".to_string(),
+                yellow: "#f1fa8c".to_string(),
+                green: "#50fa7b".to_string(),
+                cyan: "#8be9fd".to_string(),
+                blue: "#6272a4".to_string(),
+                pink: "#ff79c6".to_string(),
             },
             metrics: ThemeMetrics {
-                font_size: 15.0,
+                font_size: 16.0,
                 mono_font_size: 13.5,
-                line_width: 780.0,
+                line_width: 700.0,
                 border_radius: 6.0,
-                sidebar_spacing: 6.0,
+                sidebar_spacing: 4.0,
             },
         }
     }
 
     pub fn presets() -> Vec<Self> {
         vec![
-            Self::obsidian_dark(),
-            Self::obsidian_light(),
+            Self::graphite_dark(),
+            Self::graphite_light(),
             Self::nord(),
             Self::dracula(),
         ]
@@ -251,18 +351,18 @@ pub struct WorkspaceState {
 impl Default for WorkspaceState {
     fn default() -> Self {
         Self {
-            active_theme: "Obsidian Dark".to_string(),
+            active_theme: "Graphite Dark".to_string(),
             accent_override: None,
-            font_size: 15.0,
-            line_width: 780.0,
+            font_size: 16.0,
+            line_width: 700.0,
             open_tabs: Vec::new(),
             pinned_tabs: Vec::new(),
             active_tab: None,
             split_tab: None,
             left_sidebar_open: true,
             right_sidebar_open: true,
-            left_sidebar_width: 245.0,
-            right_sidebar_width: 270.0,
+            left_sidebar_width: 260.0,
+            right_sidebar_width: 260.0,
             daily_notes_folder: "Daily".to_string(),
             daily_date_format: "%Y-%m-%d".to_string(),
         }
@@ -277,7 +377,7 @@ pub fn themes_dir(vault_root: &Path) -> PathBuf {
     vault_config_dir(vault_root).join("themes")
 }
 
-/// Ensure `.vault/themes/*.toml`, `.vault/hotkeys.toml`, and `.vault/workspace.json` exist.
+/// Ensure `.vault/themes/*.toml` and `.vault/hotkeys.toml` exist.
 pub fn ensure_default_configs(vault_root: &Path) -> Result<(), ThemeError> {
     let tdir = themes_dir(vault_root);
     fs::create_dir_all(&tdir)?;
@@ -367,7 +467,7 @@ mod tests {
 
     #[test]
     fn round_trips_toml_theme_and_hex() {
-        let dark = GraphiteTheme::obsidian_dark();
+        let dark = GraphiteTheme::graphite_dark();
         let encoded = toml::to_string_pretty(&dark).unwrap();
         let decoded: GraphiteTheme = toml::from_str(&encoded).unwrap();
         assert_eq!(dark, decoded);
@@ -385,7 +485,8 @@ mod tests {
         ensure_default_configs(&dir).unwrap();
         let themes = load_all_themes(&dir);
         assert!(themes.len() >= 4);
-        assert!(themes.iter().any(|t| t.name == "Obsidian Dark"));
+        assert!(themes.iter().any(|t| t.name == "Graphite Dark"));
+        assert!(themes.iter().any(|t| t.name == "Graphite Light"));
         assert!(themes.iter().any(|t| t.name == "Nord"));
         assert!(themes.iter().any(|t| t.name == "Dracula"));
 

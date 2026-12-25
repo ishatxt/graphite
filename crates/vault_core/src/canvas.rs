@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-/// Preset Obsidian JSON Canvas color codes (`"1"`–`"6"`).
+/// Preset JSON Canvas color codes (`"1"`–`"6"`).
 pub fn resolve_canvas_color(color: Option<&str>) -> Option<&str> {
     let raw = color?.trim();
     if raw.is_empty() {

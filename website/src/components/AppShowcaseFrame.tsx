@@ -11,7 +11,7 @@ import {
 } from 'lucide-react';
 
 export interface ThemePalette {
-  id: 'obsidian-dark' | 'obsidian-light' | 'nord' | 'dracula';
+  id: 'graphite-dark' | 'graphite-light' | 'nord' | 'dracula';
   label: string;
   bgPrimary: string;
   bgSecondary: string;
@@ -28,34 +28,34 @@ export interface ThemePalette {
 
 export const THEME_PALETTES: ThemePalette[] = [
   {
-    id: 'obsidian-dark',
-    label: 'Obsidian Dark',
-    bgPrimary: '#1e1e1e',
+    id: 'graphite-dark',
+    label: 'Graphite Dark',
+    bgPrimary: '#1c1c1c',
     bgSecondary: '#262626',
     ribbon: '#212121',
     border: '#333333',
-    text: '#dcddde',
+    text: '#dadada',
     muted: '#999999',
     faint: '#666666',
     accent: '#a882ff',
     accentSoft: 'rgba(124, 58, 237, 0.16)',
     glow: 'rgba(124, 58, 237, 0.24)',
-    codeBg: '#242426',
+    codeBg: '#232323',
   },
   {
-    id: 'obsidian-light',
-    label: 'Obsidian Light',
+    id: 'graphite-light',
+    label: 'Graphite Light',
     bgPrimary: '#ffffff',
-    bgSecondary: '#f2f2f4',
-    ribbon: '#eaeaed',
-    border: '#dcdce0',
-    text: '#1f2024',
-    muted: '#5e6068',
-    faint: '#8c8f99',
-    accent: '#6d28d9',
-    accentSoft: 'rgba(109, 40, 217, 0.10)',
-    glow: 'rgba(124, 58, 237, 0.15)',
-    codeBg: '#f4f4f6',
+    bgSecondary: '#f6f6f6',
+    ribbon: '#fcfcfc',
+    border: '#e4e4e4',
+    text: '#222222',
+    muted: '#707070',
+    faint: '#9a9a9a',
+    accent: '#7852ee',
+    accentSoft: 'rgba(120, 82, 238, 0.10)',
+    glow: 'rgba(120, 82, 238, 0.15)',
+    codeBg: '#f6f6f6',
   },
   {
     id: 'nord',
@@ -99,24 +99,24 @@ const NOTES = [
     id: 'architecture',
     title: 'Rust Core Engine',
     folder: 'Architecture',
-    tags: '#rust/core · #tauri-v2',
+    tags: '#rust/core · #egui',
     backlinks: 7,
     body: [
       'Every Markdown file stays yours in plain UTF-8 text. Graphite indexes AST nodes, headings, and backlinks with ',
-      'zero background Electron processes.',
+      'zero background browser runtimes.',
     ],
     links: ['vault_index', 'SQLite FTS5'],
     tasks: [
-      { state: 'DONE', text: 'Wire pulldown-cmark 0.13.6 AST parser', done: true },
-      { state: 'DOING', text: 'Benchmark incremental notify v9 file watcher', done: false },
-      { state: 'TODO', text: 'Ship signed Linux AppImage & macOS dmg', done: false },
+      { state: 'DONE', text: 'Wire pulldown-cmark AST parser in vault_core', done: true },
+      { state: 'DOING', text: 'Benchmark incremental notify file watcher', done: false },
+      { state: 'TODO', text: 'Ship signed Linux AppImage & macOS binary', done: false },
     ],
   },
   {
     id: 'outliner',
     title: 'Outliner Workflows',
     folder: 'Concepts',
-    tags: '#knowledge · #logseq-inspired',
+    tags: '#knowledge · #outliner',
     backlinks: 4,
     body: [
       'Mix document-style Live Preview with nested bullet folding, block references, and instant keyboard cycling across ',
@@ -304,7 +304,7 @@ export function AppShowcaseFrame({
                 className="font-mono-tabular rounded px-1.5 py-0.5 text-[11.5px]"
                 style={{ backgroundColor: theme.codeBg, color: theme.accent }}
               >
-                notify v9
+                notify
               </code>
               .
             </div>
@@ -406,7 +406,7 @@ export function AppShowcaseFrame({
           color: theme.faint,
         }}
       >
-        <span>Personal Vault · Tauri v2</span>
+        <span>Personal Vault · Pure Rust (eframe/egui)</span>
         <span>
           {activeNote.backlinks} backlinks · 312 words · UTF-8
         </span>

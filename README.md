@@ -45,8 +45,8 @@ Prefer manual downloads? Grab **Linux (`.AppImage` / `.tar.gz`)**, **Windows (`.
 - **Edit, Split & Reading Modes** — Inline syntax highlighting, collapsible YAML `Properties` editor, outliner tab nesting, interactive checkboxes, and `TODO` / `DOING` / `DONE` / `LATER` / `NOW` task cycling.
 - **Linked Thinking** — Bidirectional `[[wikilinks]]`, `![[embeds]]` rendered as transclusion cards, hover previews, linked & unlinked mentions with one-click linking, hierarchical `#tags`, outline TOC, and link-rewriting atomic renames.
 - **Embedded SQLite FTS5 & Live Watcher** — Parallel vault scanning (`walkdir` + `rayon`), instant `rusqlite` FTS5 search with `path:` and `#tag` filters, and live filesystem watching (`notify-debouncer-mini`) for notes and `.toml` themes.
-- **JSON Canvas & Graph Views** — Obsidian-compatible `.canvas` spatial boards with draggable text/file cards, preset colors, pan/zoom, and Bezier edges, plus Global and Local force-directed graph views.
-- **TOML Themes & Hotkeys** — Hot-reloading `<vault>/.vault/themes/*.toml` presets (**Obsidian Dark**, **Obsidian Light**, **Nord**, **Dracula**), accent picker, font/width sliders, and editable `<vault>/.vault/hotkeys.toml`.
+- **JSON Canvas & Graph Views** — Portable `.canvas` spatial boards with draggable text/file cards, preset colors, pan/zoom, and Bezier edges, plus Global and Local force-directed graph views.
+- **TOML Themes & Hotkeys** — Hot-reloading `<vault>/.vault/themes/*.toml` presets (**Graphite Dark**, **Graphite Light**, **Nord**, **Dracula**), accent picker, font/width sliders, and editable `<vault>/.vault/hotkeys.toml`.
 - **Pure-Rust Plugins** — Trait-based `vault_plugins` registry (commands, ribbon actions, Reading View badges) persisted in `<vault>/.vault/plugins.json`.
 - **Safe Vault I/O & Transfer** — Atomic saves (temp file + rename), right-click single-note export, full vault backup export, and `.md`/`.canvas`/image import via native file dialogs (`rfd`).
 

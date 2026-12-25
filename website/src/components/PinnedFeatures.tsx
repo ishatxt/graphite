@@ -26,14 +26,14 @@ const PILLARS: Pillar[] = [
     num: '01',
     title: 'Live Preview + Outliner',
     summary:
-      'Write clean plain-text Markdown with inline formatting, [[wikilinks]], YAML Properties, collapsible nested bullets, and Logseq-style task states.',
+      'Write clean plain-text Markdown with inline formatting, [[wikilinks]], YAML Properties, collapsible nested bullets, and structured task states.',
     highlights: ['Inline AST rendering', 'Collapsible bullet trees', 'TODO / DOING / DONE cycling'],
   },
   {
     num: '02',
-    title: '60fps Graph View',
+    title: '60–144 FPS Graph View',
     summary:
-      'Explore clusters of ideas with a GPU-smooth force-directed graph, live backlink counts, unlinked mention discovery, and instant local graph scoping.',
+      'Explore clusters of ideas with a native GPU force-directed graph, live backlink counts, unlinked mention discovery, and instant local graph scoping.',
     highlights: ['Instant neighbor filtering', 'Backlinks & unlinked mentions', 'Smooth zoom and pan'],
   },
   {
@@ -41,14 +41,14 @@ const PILLARS: Pillar[] = [
     title: 'Instant Command & Search',
     summary:
       'Jump anywhere in milliseconds with Ctrl+O Quick Switcher, Ctrl+P Command Palette, and SQLite FTS5 full-text search across 10,000+ notes.',
-    highlights: ['Ctrl+O Quick Switcher', 'Ctrl+P Command Palette', 'Sub-millisecond FTS5 queries'],
+    highlights: ['Ctrl+O Quick Switcher', 'Ctrl+P Command Palette', 'Sub-4ms FTS5 queries'],
   },
   {
     num: '04',
     title: 'Total Customization',
     summary:
-      'Adapt Graphite with Obsidian-compatible CSS variables, hot-reloading snippets, remappable keyboard shortcuts, and a modular plugin architecture.',
-    highlights: ['Live CSS snippets', 'Custom hotkey bindings', 'Extensible Rust/TS plugins'],
+      'Adapt Graphite with native TOML themes, hot-reloading presets, remappable keyboard shortcuts, and a modular pure-Rust plugin architecture.',
+    highlights: ['Live TOML themes', 'Custom hotkey bindings', 'Extensible Rust plugins'],
   },
 ];
 
@@ -108,7 +108,7 @@ function PillarPreview({ activeIndex }: { activeIndex: number }) {
                 <span className="font-mono-tabular rounded border border-[#7c3aed]/50 bg-[#7c3aed]/15 px-1.5 py-0.5 text-[10px] font-semibold text-[#a882ff]">
                   DOING
                 </span>
-                <span className="text-[#dcddde]">Finalize Obsidian CSS snippet hot-reload</span>
+                <span className="text-[#dadada]">Finalize TOML theme hot-reload</span>
               </div>
               <div className="flex items-center gap-2.5">
                 <span className="font-mono-tabular rounded border border-[#333333] bg-[#262626] px-1.5 py-0.5 text-[10px] font-semibold text-[#999999]">
@@ -221,30 +221,31 @@ function PillarPreview({ activeIndex }: { activeIndex: number }) {
   }
 
   return (
-    <div className="rounded-xl border border-[#333333] bg-[#1e1e1e] p-6">
+    <div className="rounded-xl border border-[#333333] bg-[#1c1c1c] p-6">
       <div className="mb-4 flex items-center justify-between border-b border-[#2a2a2d] pb-3">
-        <div className="flex items-center gap-2 text-[12px] font-medium text-[#dcddde]">
+        <div className="flex items-center gap-2 text-[12px] font-medium text-[#dadada]">
           <Palette size={14} className="text-[#a882ff]" />
-          <span>.graphite/snippets/editorial.css</span>
+          <span>.vault/themes/graphite-dark.toml</span>
         </div>
         <span className="font-mono-tabular text-[11px] text-[#a882ff]">Hot Reloading</span>
       </div>
 
       <pre className="font-mono-tabular overflow-x-auto rounded-lg border border-[#2a2a2d] bg-[#141416] p-4 text-[12px] leading-relaxed text-[#999999]">
         <code>
-          <span className="text-[#a882ff]">:root</span> {'{\n'}
-          {'  '}<span className="text-[#dcddde]">--background-primary</span>: <span className="text-[#88c0d0]">#1e1e1e</span>;{'\n'}
-          {'  '}<span className="text-[#dcddde]">--interactive-accent</span>: <span className="text-[#a882ff]">#7c3aed</span>;{'\n'}
-          {'  '}<span className="text-[#dcddde]">--editor-font-size</span>: <span className="text-[#88c0d0]">15px</span>;{'\n'}
-          {'  '}<span className="text-[#dcddde]">--line-width</span>: <span className="text-[#88c0d0]">740px</span>;{'\n'}
-          {'}'}
+          <span className="text-[#a882ff]">[palette]</span>{'\n'}
+          <span className="text-[#dadada]">bg_primary</span> = <span className="text-[#88c0d0]">&quot;#1c1c1c&quot;</span>{'\n'}
+          <span className="text-[#dadada]">accent</span>     = <span className="text-[#a882ff]">&quot;#a882ff&quot;</span>{'\n'}
+          <span className="text-[#dadada]">text</span>       = <span className="text-[#88c0d0]">&quot;#dadada&quot;</span>{'\n\n'}
+          <span className="text-[#a882ff]">[metrics]</span>{'\n'}
+          <span className="text-[#dadada]">font_size</span>  = <span className="text-[#88c0d0]">16.0</span>{'\n'}
+          <span className="text-[#dadada]">line_width</span> = <span className="text-[#88c0d0]">700.0</span>
         </code>
       </pre>
 
       <div className="mt-4 flex items-center justify-between border-t border-[#2a2a2d] pt-3 text-[12px] text-[#999999]">
         <span className="flex items-center gap-1.5">
           <SlidersHorizontal size={13} className="text-[#a882ff]" />
-          <span>Obsidian CSS variables supported natively</span>
+          <span>Native TOML theme tokens reload in real time</span>
         </span>
         <span className="font-mono-tabular text-[11px] text-[#666666]">0ms reload</span>
       </div>

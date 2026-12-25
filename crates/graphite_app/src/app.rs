@@ -1,7 +1,7 @@
 use crate::canvas_view::{CanvasAction, CanvasViewState};
 use crate::graph_view::{show_local_graph, GraphCanvasState};
 use crate::markdown_view::{build_markdown_layout_job, render_reading_view, ReadingAction};
-use crate::theme_ui::{hex_to_color32, ResolvedPalette};
+use crate::theme_ui::{hex_to_color32, icon_button, paint_graphite_logo, paint_icon, Icon, ResolvedPalette};
 use chrono::Local;
 use egui::{
     CornerRadius, FontId, Frame, Key, Margin, RichText, ScrollArea, SidePanel, Stroke,
@@ -61,6 +61,16 @@ enum ModalKind {
     QuickSwitcher,
     CommandPalette,
     Settings,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum SettingsTab {
+    General,
+    Editor,
+    Appearance,
+    Hotkeys,
+    CorePlugins,
+    Vault,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -153,12 +163,18 @@ pub struct GraphiteApp {
     dirty_paths: HashSet<String>,
     last_edit_save: Option<Instant>,
 
-    // Modals
+    // Modals & navigation
     modal: ModalKind,
+    settings_tab: SettingsTab,
     switcher_query: String,
     command_query: String,
     accent_picker_rgb: [f32; 3],
     workspace_dirty: bool,
+    nav_history: Vec<String>,
+    nav_index: usize,
+    folders_expanded: bool,
+    readable_line_length: bool,
+    open_folders: HashSet<String>,
 }
 
 impl GraphiteApp {
@@ -183,7 +199,7 @@ impl GraphiteApp {
             .iter()
             .find(|t| t.name == workspace.active_theme)
             .cloned()
-            .unwrap_or_else(GraphiteTheme::obsidian_dark);
+            .unwrap_or_else(GraphiteTheme::graphite_dark);
         let palette = ResolvedPalette::from_theme(
             &active_theme,
             workspace.accent_override.as_deref(),
@@ -220,6 +236,9 @@ impl GraphiteApp {
         } else if workspace.active_tab.as_ref().is_none_or(|t| !valid_paths.contains(t)) {
             workspace.active_tab = workspace.open_tabs.first().cloned();
         }
+
+        let nav_history: Vec<String> = workspace.active_tab.clone().into_iter().collect();
+        let open_folders: HashSet<String> = folders.iter().cloned().collect();
 
         let mut app = Self {
             vault_root,
@@ -265,10 +284,16 @@ impl GraphiteApp {
             dirty_paths: HashSet::new(),
             last_edit_save: None,
             modal: ModalKind::None,
+            settings_tab: SettingsTab::Appearance,
             switcher_query: String::new(),
             command_query: String::new(),
             accent_picker_rgb,
             workspace_dirty: false,
+            nav_history,
+            nav_index: 0,
+            folders_expanded: true,
+            readable_line_length: true,
+            open_folders,
         };
 
         app.graph_state.sync_data(&app.graph_data);
@@ -293,7 +318,7 @@ impl GraphiteApp {
             .iter()
             .find(|t| t.name == self.workspace.active_theme)
             .cloned()
-            .unwrap_or_else(GraphiteTheme::obsidian_dark)
+            .unwrap_or_else(GraphiteTheme::graphite_dark)
     }
 
     fn reapply_theme(&mut self, ctx: &egui::Context) {
@@ -347,10 +372,45 @@ impl GraphiteApp {
         if !self.workspace.open_tabs.iter().any(|t| t == rel_path) {
             self.workspace.open_tabs.push(rel_path.to_string());
         }
+        if self.workspace.active_tab.as_deref() != Some(rel_path) {
+            if !self.nav_history.is_empty() && self.nav_index + 1 < self.nav_history.len() {
+                self.nav_history.truncate(self.nav_index + 1);
+            }
+            if self.nav_history.last().map(String::as_str) != Some(rel_path) {
+                self.nav_history.push(rel_path.to_string());
+                self.nav_index = self.nav_history.len() - 1;
+            }
+        }
         self.workspace.active_tab = Some(rel_path.to_string());
         self.title_edit_buf = note_stem(rel_path).to_string();
         self.show_graph_view = false;
         self.workspace_dirty = true;
+    }
+
+    fn navigate_back(&mut self) {
+        if self.nav_index > 0 {
+            self.nav_index -= 1;
+            let target = self.nav_history[self.nav_index].clone();
+            if !self.buffers.contains_key(&target) {
+                self.load_buffer(&target);
+            }
+            self.workspace.active_tab = Some(target.clone());
+            self.title_edit_buf = note_stem(&target).to_string();
+            self.show_graph_view = false;
+        }
+    }
+
+    fn navigate_forward(&mut self) {
+        if self.nav_index + 1 < self.nav_history.len() {
+            self.nav_index += 1;
+            let target = self.nav_history[self.nav_index].clone();
+            if !self.buffers.contains_key(&target) {
+                self.load_buffer(&target);
+            }
+            self.workspace.active_tab = Some(target.clone());
+            self.title_edit_buf = note_stem(&target).to_string();
+            self.show_graph_view = false;
+        }
     }
 
     fn open_or_create_by_link(&mut self, target: &str) {
@@ -461,6 +521,8 @@ impl GraphiteApp {
         self.dirty_paths.clear();
         self.reapply_theme(ctx);
         self.refresh_index_cache();
+        self.open_folders = self.folders.iter().cloned().collect();
+        self.folders_expanded = true;
 
         if let Some(first) = self.notes.first().map(|n| n.path.clone()) {
             self.open_note(&first);
@@ -762,30 +824,118 @@ impl GraphiteApp {
             .frame(
                 Frame::new()
                     .fill(self.palette.ribbon)
-                    .stroke(Stroke::new(1.0_f32, self.palette.border))
-                    .inner_margin(Margin::symmetric(4, 10)),
+                    .inner_margin(Margin::symmetric(6, 10)),
             )
             .show(ctx, |ui| {
+                let panel_rect = ui.max_rect();
                 ui.vertical_centered(|ui| {
-                    ui.spacing_mut().item_spacing.y = 8.0;
-                    if ribbon_btn(ui, "⌖", "Quick Switcher (Ctrl+O)", self.modal == ModalKind::QuickSwitcher, &self.palette) {
+                    ui.spacing_mut().item_spacing.y = 6.0;
+                    if icon_button(
+                        ui,
+                        Icon::QuickSwitcher,
+                        32.0,
+                        17.0,
+                        self.modal == ModalKind::QuickSwitcher,
+                        "Quick Switcher (Ctrl+O)",
+                        &self.palette,
+                    )
+                    .clicked()
+                    {
                         self.execute_command(CommandId::QuickSwitcher, ctx);
                     }
-                    if ribbon_btn(ui, "◈", "Global Graph (Ctrl+G)", self.show_graph_view, &self.palette) {
+                    if icon_button(
+                        ui,
+                        Icon::GraphView,
+                        32.0,
+                        17.0,
+                        self.show_graph_view,
+                        "Global Graph View (Ctrl+G)",
+                        &self.palette,
+                    )
+                    .clicked()
+                    {
                         self.execute_command(CommandId::ToggleGraph, ctx);
                     }
-                    if ribbon_btn(ui, "◫", "Daily Note (Ctrl+D)", false, &self.palette) {
+                    let canvas_active = self
+                        .workspace
+                        .active_tab
+                        .as_deref()
+                        .is_some_and(|t| t.ends_with(".canvas"));
+                    if icon_button(
+                        ui,
+                        Icon::Canvas,
+                        32.0,
+                        17.0,
+                        canvas_active,
+                        "Open / Create Canvas Board",
+                        &self.palette,
+                    )
+                    .clicked()
+                    {
+                        if let Some(first) = self.canvas_files.first().cloned() {
+                            self.open_note(&first);
+                        } else if create_canvas(
+                            &self.vault_root,
+                            "Board 1.canvas",
+                            &starter_canvas_json(),
+                        )
+                        .is_ok()
+                        {
+                            self.refresh_index_cache();
+                            self.open_note("Board 1.canvas");
+                        }
+                    }
+                    if icon_button(
+                        ui,
+                        Icon::DailyNote,
+                        32.0,
+                        17.0,
+                        false,
+                        "Daily Note (Ctrl+D)",
+                        &self.palette,
+                    )
+                    .clicked()
+                    {
                         self.execute_command(CommandId::DailyNote, ctx);
                     }
-                    if ribbon_btn(ui, "⌘", "Command Palette (Ctrl+P)", self.modal == ModalKind::CommandPalette, &self.palette) {
+                    if icon_button(
+                        ui,
+                        Icon::CommandPalette,
+                        32.0,
+                        17.0,
+                        self.modal == ModalKind::CommandPalette,
+                        "Command Palette (Ctrl+P)",
+                        &self.palette,
+                    )
+                    .clicked()
+                    {
                         self.execute_command(CommandId::CommandPalette, ctx);
                     }
-                    if ribbon_btn(ui, "⌕", "Search (Ctrl+Shift+F)", self.workspace.left_sidebar_open && self.left_tab == LeftTab::Search, &self.palette) {
-                        self.workspace.left_sidebar_open = true;
-                        self.left_tab = LeftTab::Search;
-                    }
-                    if ribbon_btn(ui, "◧", "Toggle Left Sidebar (Ctrl+B)", self.workspace.left_sidebar_open, &self.palette) {
-                        self.execute_command(CommandId::ToggleLeftSidebar, ctx);
+                    if icon_button(
+                        ui,
+                        Icon::Sparkle,
+                        32.0,
+                        16.0,
+                        false,
+                        "Insert Daily Template",
+                        &self.palette,
+                    )
+                    .clicked()
+                    {
+                        if let Some(active) = self.workspace.active_tab.clone() {
+                            if !active.ends_with(".canvas") {
+                                let tpl = fs::read_to_string(
+                                    self.vault_root.join("Templates/Daily Template.md"),
+                                )
+                                .unwrap_or_else(|_| {
+                                    "\n## Focus\n- TODO [#A] \n\n## Notes\n- \n".to_string()
+                                });
+                                let entry = self.buffers.entry(active.clone()).or_default();
+                                entry.push_str(&format!("\n{tpl}"));
+                                self.save_note_immediately(&active);
+                                self.set_status("Inserted template");
+                            }
+                        }
                     }
                     let plugin_actions = self.plugins.enabled_ribbon_actions();
                     for act in plugin_actions {
@@ -795,15 +945,43 @@ impl GraphiteApp {
                     }
 
                     ui.with_layout(egui::Layout::bottom_up(egui::Align::Center), |ui| {
-                        ui.spacing_mut().item_spacing.y = 8.0;
-                        if ribbon_btn(ui, "⚙", "Settings (Ctrl+,)", self.modal == ModalKind::Settings, &self.palette) {
+                        ui.spacing_mut().item_spacing.y = 6.0;
+                        if icon_button(
+                            ui,
+                            Icon::Settings,
+                            32.0,
+                            17.0,
+                            self.modal == ModalKind::Settings,
+                            "Settings (Ctrl+,)",
+                            &self.palette,
+                        )
+                        .clicked()
+                        {
                             self.execute_command(CommandId::OpenSettings, ctx);
                         }
-                        if ribbon_btn(ui, "📂", "Open Vault Folder", false, &self.palette) {
+                        if icon_button(
+                            ui,
+                            Icon::GraphiteLogo,
+                            32.0,
+                            19.0,
+                            false,
+                            "Switch Vault Folder",
+                            &self.palette,
+                        )
+                        .clicked()
+                        {
                             self.execute_command(CommandId::OpenVault, ctx);
                         }
                     });
                 });
+                // Crisp 1px right hairline edge
+                ui.painter().line_segment(
+                    [
+                        egui::pos2(panel_rect.right() + 5.5, panel_rect.top() - 10.0),
+                        egui::pos2(panel_rect.right() + 5.5, panel_rect.bottom() + 10.0),
+                    ],
+                    Stroke::new(1.0_f32, self.palette.border),
+                );
             });
     }
 
@@ -813,45 +991,131 @@ impl GraphiteApp {
         }
         let panel = SidePanel::left("left_sidebar")
             .default_width(self.workspace.left_sidebar_width)
-            .width_range(180.0..=440.0)
+            .width_range(180.0..=420.0)
             .resizable(true)
-            .frame(
+            .frame(Frame::NONE.fill(self.palette.bg_secondary))
+            .show(ctx, |ui| {
+                let outer = ui.max_rect();
+
+                // Top 34px centered icon-only tab row
                 Frame::new()
                     .fill(self.palette.bg_secondary)
-                    .stroke(Stroke::new(1.0, self.palette.border))
-                    .inner_margin(Margin::same(8)),
-            )
-            .show(ctx, |ui| {
-                // Header tabs
-                ui.horizontal(|ui| {
-                    ui.selectable_value(&mut self.left_tab, LeftTab::Files, "Files");
-                    ui.selectable_value(&mut self.left_tab, LeftTab::Search, "Search");
-                    ui.selectable_value(&mut self.left_tab, LeftTab::Bookmarks, "Stars");
-                });
-                ui.separator();
+                    .inner_margin(Margin::symmetric(8, 3))
+                    .show(ui, |ui| {
+                        ui.set_min_height(28.0);
+                        ui.horizontal(|ui| {
+                            let group_w = 28.0 * 3.0 + 6.0 * 2.0;
+                            let pad = ((ui.available_width() - group_w) * 0.5).max(0.0);
+                            ui.add_space(pad);
+                            for (tab, icon, tip) in [
+                                (LeftTab::Files, Icon::FileExplorer, "Files"),
+                                (LeftTab::Search, Icon::Search, "Search (Ctrl+Shift+F)"),
+                                (LeftTab::Bookmarks, Icon::Bookmarks, "Bookmarks"),
+                            ] {
+                                if icon_button(
+                                    ui,
+                                    icon,
+                                    28.0,
+                                    15.0,
+                                    self.left_tab == tab,
+                                    tip,
+                                    &self.palette,
+                                )
+                                .clicked()
+                                {
+                                    self.left_tab = tab;
+                                }
+                            }
+                        });
+                    });
+                let tab_div = ui.available_rect_before_wrap();
+                ui.painter().line_segment(
+                    [egui::pos2(outer.left(), tab_div.top()), egui::pos2(outer.right(), tab_div.top())],
+                    Stroke::new(1.0_f32, self.palette.border),
+                );
 
-                match self.left_tab {
-                    LeftTab::Files => self.show_file_explorer(ui),
-                    LeftTab::Search => self.show_global_search(ui),
-                    LeftTab::Bookmarks => self.show_bookmarks(ui),
-                }
+                // Reserve 30px at bottom for vault switcher footer bar
+                let body_h = (ui.available_height() - 31.0).max(100.0);
+                Frame::new()
+                    .fill(self.palette.bg_secondary)
+                    .inner_margin(Margin::symmetric(8, 8))
+                    .show(ui, |ui| {
+                        ui.allocate_ui(egui::vec2(ui.available_width(), body_h - 16.0), |ui| {
+                            match self.left_tab {
+                                LeftTab::Files => self.show_file_explorer(ui),
+                                LeftTab::Search => self.show_global_search(ui),
+                                LeftTab::Bookmarks => self.show_bookmarks(ui),
+                            }
+                        });
+                    });
+
+                // Bottom 30px vault footer with 1px top hairline
+                let foot_div = ui.available_rect_before_wrap();
+                ui.painter().line_segment(
+                    [egui::pos2(outer.left(), foot_div.top()), egui::pos2(outer.right(), foot_div.top())],
+                    Stroke::new(1.0_f32, self.palette.border),
+                );
+                Frame::new()
+                    .fill(self.palette.bg_secondary)
+                    .inner_margin(Margin::symmetric(10, 4))
+                    .show(ui, |ui| {
+                        ui.set_min_height(22.0);
+                        let vname = self.vault_name();
+                        let (row_r, resp) = ui.allocate_exact_size(
+                            egui::vec2(ui.available_width(), 22.0),
+                            egui::Sense::click(),
+                        );
+                        if resp.hovered() {
+                            ui.painter().rect_filled(row_r, CornerRadius::same(4), self.palette.elevated);
+                        }
+                        let logo_r = egui::Rect::from_center_size(
+                            egui::pos2(row_r.left() + 10.0, row_r.center().y),
+                            egui::vec2(14.0, 14.0),
+                        );
+                        paint_graphite_logo(ui.painter(), logo_r, &self.palette, resp.hovered());
+                        ui.painter().text(
+                            egui::pos2(row_r.left() + 24.0, row_r.center().y),
+                            egui::Align2::LEFT_CENTER,
+                            vname,
+                            FontId::proportional(12.0),
+                            if resp.hovered() {
+                                self.palette.text
+                            } else {
+                                self.palette.text_secondary
+                            },
+                        );
+                        if resp.on_hover_text("Click to open another vault folder").clicked() {
+                            self.execute_command(CommandId::OpenVault, ctx);
+                        }
+                    });
+
+                // Crisp 1px right hairline edge
+                ui.painter().line_segment(
+                    [egui::pos2(outer.right() - 0.5, outer.top()), egui::pos2(outer.right() - 0.5, outer.bottom())],
+                    Stroke::new(1.0_f32, self.palette.border),
+                );
             });
         self.workspace.left_sidebar_width = panel.response.rect.width();
     }
 
     fn show_file_explorer(&mut self, ui: &mut Ui) {
+        // Clean icon action toolbar: New Note, New Folder, New Canvas, Sort Order, Collapse All
         ui.horizontal(|ui| {
-            if ui.small_button("+ Note").clicked() {
+            let group_w = 24.0 * 5.0 + 4.0 * 4.0;
+            let pad = ((ui.available_width() - group_w) * 0.5).max(0.0);
+            ui.add_space(pad);
+            ui.spacing_mut().item_spacing.x = 4.0;
+            if icon_button(ui, Icon::NewNote, 24.0, 14.0, self.creating_note, "New Note (Ctrl+N)", &self.palette).clicked() {
                 self.creating_note = !self.creating_note;
                 self.creating_folder = false;
                 self.new_note_name.clear();
             }
-            if ui.small_button("+ Folder").clicked() {
+            if icon_button(ui, Icon::NewFolder, 24.0, 14.0, self.creating_folder, "New Folder", &self.palette).clicked() {
                 self.creating_folder = !self.creating_folder;
                 self.creating_note = false;
                 self.new_folder_name.clear();
             }
-            if ui.small_button("+ Canvas").on_hover_text("Create JSON Canvas board").clicked() {
+            if icon_button(ui, Icon::Canvas, 24.0, 13.5, false, "New Canvas Board", &self.palette).clicked() {
                 let mut idx = self.canvas_files.len() + 1;
                 let mut rel = format!("Board {idx}.canvas");
                 while self.vault_root.join(&rel).exists() {
@@ -864,17 +1128,36 @@ impl GraphiteApp {
                     self.set_status(format!("Created {rel}"));
                 }
             }
-            let sort_label = match self.sort_mode {
-                SortMode::Alpha => "A–Z",
-                SortMode::Modified => "New",
+            let sort_tip = match self.sort_mode {
+                SortMode::Alpha => "Sort: A–Z (click for Modified)",
+                SortMode::Modified => "Sort: Modified (click for A–Z)",
             };
-            if ui.small_button(sort_label).on_hover_text("Toggle sort order").clicked() {
+            if icon_button(ui, Icon::Sort, 24.0, 14.0, self.sort_mode == SortMode::Modified, sort_tip, &self.palette).clicked() {
                 self.sort_mode = match self.sort_mode {
                     SortMode::Alpha => SortMode::Modified,
                     SortMode::Modified => SortMode::Alpha,
                 };
             }
+            let col_icon = if self.folders_expanded {
+                Icon::CollapseAll
+            } else {
+                Icon::ExpandAll
+            };
+            let col_tip = if self.folders_expanded {
+                "Collapse all folders"
+            } else {
+                "Expand all folders"
+            };
+            if icon_button(ui, col_icon, 24.0, 14.0, false, col_tip, &self.palette).clicked() {
+                self.folders_expanded = !self.folders_expanded;
+                if self.folders_expanded {
+                    self.open_folders = self.folders.iter().cloned().collect();
+                } else {
+                    self.open_folders.clear();
+                }
+            }
         });
+        ui.add_space(4.0);
 
         if self.creating_note {
             ui.horizontal(|ui| {
@@ -898,6 +1181,9 @@ impl GraphiteApp {
                             Ok(_) => {
                                 let _ = self.db.upsert_note(&rel, &content, now_secs());
                                 self.refresh_index_cache();
+                                if let Some((parent, _)) = rel.rsplit_once('/') {
+                                    self.open_folders.insert(parent.to_string());
+                                }
                                 self.open_note(&rel);
                                 self.creating_note = false;
                             }
@@ -924,6 +1210,7 @@ impl GraphiteApp {
                             self.set_status(format!("Folder error: {e}"));
                         } else {
                             self.folders = list_vault_folders(&self.vault_root);
+                            self.open_folders.insert(name);
                             self.creating_folder = false;
                         }
                     }
@@ -961,63 +1248,131 @@ impl GraphiteApp {
                 );
             }
 
-            // Folder sections
+            // Folder sections with crisp chevrons and vertical 1px indent guide lines
             for folder in &all_folders {
                 let prefix = format!("{folder}/");
                 let children: Vec<&NoteMeta> = notes_sorted
                     .iter()
                     .filter(|n| n.path.starts_with(&prefix) && !n.path[prefix.len()..].contains('/'))
                     .collect();
-                egui::CollapsingHeader::new(
-                    RichText::new(folder).color(self.palette.muted).strong(),
-                )
-                .default_open(true)
-                .show(ui, |ui| {
-                    for n in children {
-                        self.render_note_row(
-                            ui,
-                            n,
-                            &all_folders,
-                            &mut pending_open,
-                            &mut pending_delete,
-                            &mut pending_export,
-                            &mut pending_move,
-                            &mut pending_rename_commit,
-                        );
+                let is_open = self.open_folders.contains(folder);
+                let (hdr_rect, hdr_resp) = ui.allocate_exact_size(
+                    egui::vec2(ui.available_width(), 24.0),
+                    egui::Sense::click(),
+                );
+                if hdr_resp.hovered() {
+                    ui.painter().rect_filled(hdr_rect, CornerRadius::same(4), self.palette.elevated);
+                }
+                let chev_rect = egui::Rect::from_center_size(
+                    egui::pos2(hdr_rect.left() + 9.0, hdr_rect.center().y),
+                    egui::vec2(10.0, 10.0),
+                );
+                paint_icon(
+                    ui.painter(),
+                    chev_rect,
+                    if is_open { Icon::ChevronDown } else { Icon::ChevronRight },
+                    self.palette.faint,
+                    1.4,
+                );
+                ui.painter().text(
+                    egui::pos2(hdr_rect.left() + 20.0, hdr_rect.center().y),
+                    egui::Align2::LEFT_CENTER,
+                    folder,
+                    FontId::proportional(13.0),
+                    if hdr_resp.hovered() {
+                        self.palette.text
+                    } else {
+                        self.palette.text_secondary
+                    },
+                );
+                if hdr_resp.clicked() {
+                    if is_open {
+                        self.open_folders.remove(folder);
+                    } else {
+                        self.open_folders.insert(folder.clone());
                     }
-                });
+                }
+                if is_open {
+                    let start_y = hdr_rect.bottom();
+                    let guide_x = hdr_rect.left() + 9.0;
+                    let body_resp = ui.horizontal(|ui| {
+                        ui.add_space(16.0);
+                        ui.vertical(|ui| {
+                            ui.set_width(ui.available_width());
+                            for n in children {
+                                self.render_note_row(
+                                    ui,
+                                    n,
+                                    &all_folders,
+                                    &mut pending_open,
+                                    &mut pending_delete,
+                                    &mut pending_export,
+                                    &mut pending_move,
+                                    &mut pending_rename_commit,
+                                );
+                            }
+                        });
+                    });
+                    let end_y = body_resp.response.rect.bottom();
+                    ui.painter().line_segment(
+                        [egui::pos2(guide_x, start_y), egui::pos2(guide_x, end_y)],
+                        Stroke::new(1.0_f32, self.palette.border),
+                    );
+                }
             }
 
             if !self.canvas_files.is_empty() {
-                ui.add_space(6.0);
+                ui.add_space(8.0);
                 let boards = self.canvas_files.clone();
-                egui::CollapsingHeader::new(
-                    RichText::new("Canvas Boards").color(self.palette.muted).strong(),
-                )
-                .default_open(true)
-                .show(ui, |ui| {
-                    for board in boards {
-                        let is_active = self.workspace.active_tab.as_deref() == Some(board.as_str());
-                        let label = board
-                            .rsplit('/')
-                            .next()
-                            .unwrap_or(&board)
-                            .trim_end_matches(".canvas");
-                        if ui
-                            .selectable_label(
-                                is_active,
-                                RichText::new(format!("▦ {label}")).color(if is_active {
-                                    self.palette.accent_bright
-                                } else {
-                                    self.palette.text
-                                }),
-                            )
-                            .clicked()
-                        {
-                            pending_open = Some(board);
-                        }
+                ui.label(
+                    RichText::new("CANVAS")
+                        .size(10.5)
+                        .strong()
+                        .color(self.palette.faint),
+                );
+                for board in boards {
+                    let is_active = self.workspace.active_tab.as_deref() == Some(board.as_str());
+                    let label = board
+                        .rsplit('/')
+                        .next()
+                        .unwrap_or(&board)
+                        .trim_end_matches(".canvas");
+                    let (row_r, resp) = ui.allocate_exact_size(
+                        egui::vec2(ui.available_width(), 24.0),
+                        egui::Sense::click(),
+                    );
+                    if is_active {
+                        ui.painter().rect_filled(row_r, CornerRadius::same(4), self.palette.active_item);
+                        ui.painter().rect_filled(
+                            egui::Rect::from_min_size(row_r.min + egui::vec2(0.0, 4.0), egui::vec2(2.5, row_r.height() - 8.0)),
+                            CornerRadius::same(2),
+                            self.palette.accent_bright,
+                        );
+                    } else if resp.hovered() {
+                        ui.painter().rect_filled(row_r, CornerRadius::same(4), self.palette.elevated);
                     }
-                });
+                    let icon_r = egui::Rect::from_center_size(
+                        egui::pos2(row_r.left() + 12.0, row_r.center().y),
+                        egui::vec2(12.0, 12.0),
+                    );
+                    paint_icon(
+                        ui.painter(),
+                        icon_r,
+                        Icon::Canvas,
+                        if is_active { self.palette.accent_bright } else { self.palette.faint },
+                        1.3,
+                    );
+                    ui.painter().text(
+                        egui::pos2(row_r.left() + 24.0, row_r.center().y),
+                        egui::Align2::LEFT_CENTER,
+                        label,
+                        FontId::proportional(13.0),
+                        if is_active { self.palette.accent_bright } else { self.palette.text_secondary },
+                    );
+                    if resp.clicked() {
+                        pending_open = Some(board);
+                    }
+                }
             }
         });
 
@@ -1087,12 +1442,33 @@ impl GraphiteApp {
         }
 
         let is_active = self.workspace.active_tab.as_deref() == Some(note.path.as_str());
-        let label = RichText::new(&note.title).color(if is_active {
-            self.palette.accent_bright
-        } else {
-            self.palette.text
-        });
-        let resp = ui.selectable_label(is_active, label);
+        let (row_rect, resp) = ui.allocate_exact_size(
+            egui::vec2(ui.available_width(), 24.0),
+            egui::Sense::click(),
+        );
+        if is_active {
+            ui.painter().rect_filled(row_rect, CornerRadius::same(4), self.palette.active_item);
+            ui.painter().rect_filled(
+                egui::Rect::from_min_size(row_rect.min + egui::vec2(0.0, 4.0), egui::vec2(2.5, row_rect.height() - 8.0)),
+                CornerRadius::same(2),
+                self.palette.accent_bright,
+            );
+        } else if resp.hovered() {
+            ui.painter().rect_filled(row_rect, CornerRadius::same(4), self.palette.elevated);
+        }
+        ui.painter().text(
+            row_rect.left_center() + egui::vec2(10.0, 0.0),
+            egui::Align2::LEFT_CENTER,
+            &note.title,
+            FontId::proportional(13.0),
+            if is_active {
+                self.palette.accent_bright
+            } else if resp.hovered() {
+                self.palette.text
+            } else {
+                self.palette.text_secondary
+            },
+        );
         if resp.clicked() {
             *pending_open = Some(note.path.clone());
         }
@@ -1227,25 +1603,78 @@ impl GraphiteApp {
         }
         let panel = SidePanel::right("right_sidebar")
             .default_width(self.workspace.right_sidebar_width)
-            .width_range(210.0..=440.0)
+            .width_range(180.0..=420.0)
             .resizable(true)
-            .frame(
+            .frame(Frame::NONE.fill(self.palette.bg_secondary))
+            .show(ctx, |ui| {
+                let outer = ui.max_rect();
+                let active = self.workspace.active_tab.clone();
+                let bl_count = active
+                    .as_deref()
+                    .and_then(|p| self.db.get_backlinks(p).ok())
+                    .map(|v| v.len())
+                    .unwrap_or(0);
+
+                // Top 34px centered icon-only tab row with backlink count badge
                 Frame::new()
                     .fill(self.palette.bg_secondary)
-                    .stroke(Stroke::new(1.0, self.palette.border))
-                    .inner_margin(Margin::same(8)),
-            )
-            .show(ctx, |ui| {
-                ui.horizontal_wrapped(|ui| {
-                    ui.selectable_value(&mut self.right_tab, RightTab::Backlinks, "Links");
-                    ui.selectable_value(&mut self.right_tab, RightTab::Outgoing, "Out");
-                    ui.selectable_value(&mut self.right_tab, RightTab::Tags, "Tags");
-                    ui.selectable_value(&mut self.right_tab, RightTab::Outline, "Outline");
-                    ui.selectable_value(&mut self.right_tab, RightTab::LocalGraph, "Graph");
-                });
-                ui.separator();
+                    .inner_margin(Margin::symmetric(8, 3))
+                    .show(ui, |ui| {
+                        ui.set_min_height(28.0);
+                        ui.horizontal(|ui| {
+                            let group_w = 28.0 * 5.0 + 4.0 * 4.0;
+                            let pad = ((ui.available_width() - group_w) * 0.5).max(0.0);
+                            ui.add_space(pad);
+                            ui.spacing_mut().item_spacing.x = 4.0;
+                            for (tab, icon, tip) in [
+                                (RightTab::Backlinks, Icon::Backlinks, "Backlinks"),
+                                (RightTab::Outgoing, Icon::OutgoingLinks, "Outgoing Links"),
+                                (RightTab::Tags, Icon::Tags, "Tags"),
+                                (RightTab::Outline, Icon::Outline, "Outline"),
+                                (RightTab::LocalGraph, Icon::LocalGraph, "Local Graph"),
+                            ] {
+                                let resp = icon_button(
+                                    ui,
+                                    icon,
+                                    28.0,
+                                    15.0,
+                                    self.right_tab == tab,
+                                    tip,
+                                    &self.palette,
+                                );
+                                if tab == RightTab::Backlinks && bl_count > 0 {
+                                    let badge_c = egui::pos2(resp.rect.right() - 5.0, resp.rect.top() + 5.0);
+                                    ui.painter().circle_filled(badge_c, 6.0, self.palette.accent);
+                                    ui.painter().text(
+                                        badge_c,
+                                        egui::Align2::CENTER_CENTER,
+                                        bl_count.min(99).to_string(),
+                                        FontId::proportional(8.5),
+                                        egui::Color32::WHITE,
+                                    );
+                                }
+                                if resp.clicked() {
+                                    self.right_tab = tab;
+                                }
+                            }
+                        });
+                    });
+                let tab_div = ui.available_rect_before_wrap();
+                ui.painter().line_segment(
+                    [egui::pos2(outer.left(), tab_div.top()), egui::pos2(outer.right(), tab_div.top())],
+                    Stroke::new(1.0_f32, self.palette.border),
+                );
 
-                let active = self.workspace.active_tab.clone();
+                // Crisp 1px left hairline edge
+                ui.painter().line_segment(
+                    [egui::pos2(outer.left() + 0.5, outer.top()), egui::pos2(outer.left() + 0.5, outer.bottom())],
+                    Stroke::new(1.0_f32, self.palette.border),
+                );
+
+                Frame::new()
+                    .fill(self.palette.bg_secondary)
+                    .inner_margin(Margin::same(10))
+                    .show(ui, |ui| {
                 match self.right_tab {
                     RightTab::Backlinks => {
                         if let Some(path) = active {
@@ -1339,6 +1768,7 @@ impl GraphiteApp {
                         }
                     }
                 }
+                });
             });
         self.workspace.right_sidebar_width = panel.response.rect.width();
     }
@@ -1428,11 +1858,18 @@ impl GraphiteApp {
             .frame(
                 Frame::new()
                     .fill(self.palette.ribbon)
-                    .stroke(Stroke::new(1.0, self.palette.border))
-                    .inner_margin(Margin::symmetric(10, 2)),
+                    .inner_margin(Margin::symmetric(12, 0)),
             )
             .show(ctx, |ui| {
-                ui.horizontal(|ui| {
+                let outer = ui.max_rect();
+                ui.painter().line_segment(
+                    [
+                        egui::pos2(outer.left() - 12.0, outer.top() + 0.5),
+                        egui::pos2(outer.right() + 12.0, outer.top() + 0.5),
+                    ],
+                    Stroke::new(1.0_f32, self.palette.border),
+                );
+                ui.horizontal_centered(|ui| {
                     let active = self.workspace.active_tab.clone();
                     let (backlinks, words, chars) = if let Some(ref p) = active {
                         let bl = self.db.get_backlinks(p).map(|v| v.len()).unwrap_or(0);
@@ -1445,153 +1882,315 @@ impl GraphiteApp {
 
                     ui.label(
                         RichText::new(format!("{} · {} notes", self.vault_name(), self.notes.len()))
-                            .monospace()
-                            .small()
+                            .size(11.0)
                             .color(self.palette.faint),
                     );
                     if self.status_time.elapsed().as_secs() < 5 {
-                        ui.separator();
+                        ui.label(RichText::new("·").size(11.0).color(self.palette.faint));
                         ui.label(
                             RichText::new(&self.status_message)
-                                .small()
+                                .size(11.0)
                                 .color(self.palette.accent_bright),
                         );
                     }
 
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        ui.spacing_mut().item_spacing.x = 12.0;
+                        ui.horizontal(|ui| {
+                            ui.spacing_mut().item_spacing.x = 5.0;
+                            ui.label(RichText::new("●").size(7.5).color(self.palette.green))
+                                .on_hover_text("SQLite FTS5 index synced");
+                            ui.label(
+                                RichText::new(&self.workspace.active_theme)
+                                    .size(11.5)
+                                    .color(self.palette.muted),
+                            );
+                        });
                         let mode_lbl = match self.editor_mode {
-                            EditorMode::Edit => "Edit",
+                            EditorMode::Edit => "Editing",
                             EditorMode::Split => "Split",
-                            EditorMode::Read => "Read",
+                            EditorMode::Read => "Reading",
                         };
                         if ui
-                            .small_button(mode_lbl)
+                            .add(
+                                egui::Button::new(
+                                    RichText::new(mode_lbl)
+                                        .size(11.0)
+                                        .color(self.palette.text_secondary),
+                                )
+                                .fill(self.palette.elevated)
+                                .stroke(Stroke::NONE)
+                                .corner_radius(CornerRadius::same(4))
+                                .min_size(egui::vec2(0.0, 17.0)),
+                            )
                             .on_hover_text("Cycle editor mode (Ctrl+E)")
                             .clicked()
                         {
                             self.execute_command(CommandId::ToggleMode, ctx);
                         }
-                        if ui
-                            .small_button(if self.workspace.right_sidebar_open { "◨" } else { "◧" })
-                            .on_hover_text("Toggle right sidebar")
-                            .clicked()
-                        {
-                            self.execute_command(CommandId::ToggleRightSidebar, ctx);
-                        }
-                        ui.separator();
                         ui.label(
-                            RichText::new(format!(
-                                "{backlinks} backlinks · {words} words · {chars} chars"
-                            ))
-                            .monospace()
-                            .small()
-                            .color(self.palette.muted),
+                            RichText::new(format!("{chars} characters"))
+                                .size(11.5)
+                                .color(self.palette.muted),
+                        );
+                        ui.label(
+                            RichText::new(format!("{words} words"))
+                                .size(11.5)
+                                .color(self.palette.muted),
+                        );
+                        ui.label(
+                            RichText::new(format!("{backlinks} backlinks"))
+                                .size(11.5)
+                                .color(self.palette.muted),
                         );
                     });
                 });
             });
     }
 
-    fn show_center_workspace(&mut self, ui: &mut Ui) {
-        // Multi-tab bar
-        ui.horizontal(|ui| {
-            let tabs = self.workspace.open_tabs.clone();
-            let mut close_tab: Option<String> = None;
-            let mut switch_tab: Option<String> = None;
-            let mut toggle_pin: Option<String> = None;
-
-            for tab in tabs {
-                let is_active = self.workspace.active_tab.as_deref() == Some(tab.as_str()) && !self.show_graph_view;
-                let is_pinned = self.workspace.pinned_tabs.iter().any(|p| p == &tab);
-                let dirty = self.dirty_paths.contains(&tab);
-                let title = format!(
-                    "{}{}{}",
-                    if is_pinned { "● " } else { "" },
-                    note_stem(&tab).trim_end_matches(".canvas"),
-                    if dirty { "*" } else { "" }
-                );
+    fn show_tab_bar(&mut self, ctx: &egui::Context) {
+        TopBottomPanel::top("tab_bar")
+            .exact_height(38.0)
+            .frame(
                 Frame::new()
-                    .fill(if is_active {
-                        self.palette.bg_primary
-                    } else {
-                        self.palette.bg_secondary
-                    })
-                    .stroke(Stroke::new(1.0, if is_active { self.palette.accent } else { self.palette.border }))
-                    .corner_radius(CornerRadius::same(5))
-                    .inner_margin(Margin::symmetric(8, 3))
-                    .show(ui, |ui| {
-                        ui.horizontal(|ui| {
-                            if ui
-                                .selectable_label(is_active, RichText::new(title).small())
-                                .clicked()
-                            {
+                    .fill(self.palette.tab_bar)
+                    .inner_margin(Margin {
+                        left: 8,
+                        right: 8,
+                        top: 6,
+                        bottom: 0,
+                    }),
+            )
+            .show(ctx, |ui| {
+                let outer = ui.max_rect();
+                let bottom_y = outer.bottom();
+                // Full-width bottom 1px hairline border (active tab paints over its segment)
+                ui.painter().line_segment(
+                    [
+                        egui::pos2(outer.left() - 8.0, bottom_y - 0.5),
+                        egui::pos2(outer.right() + 8.0, bottom_y - 0.5),
+                    ],
+                    Stroke::new(1.0_f32, self.palette.border),
+                );
+
+                let mut close_tab: Option<String> = None;
+                let mut switch_tab: Option<String> = None;
+                let mut toggle_pin: Option<String> = None;
+
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 4.0;
+                    // Left sidebar toggle ([|)
+                    if icon_button(
+                        ui,
+                        Icon::SidebarLeft,
+                        28.0,
+                        15.0,
+                        self.workspace.left_sidebar_open,
+                        "Toggle left sidebar (Ctrl+B)",
+                        &self.palette,
+                    )
+                    .clicked()
+                    {
+                        self.execute_command(CommandId::ToggleLeftSidebar, ctx);
+                    }
+                    ui.add_space(6.0);
+
+                    let tabs = self.workspace.open_tabs.clone();
+                    for (idx, tab) in tabs.iter().enumerate() {
+                        let is_active = self.workspace.active_tab.as_deref() == Some(tab.as_str())
+                            && !self.show_graph_view;
+                        let is_pinned = self.workspace.pinned_tabs.iter().any(|p| p == tab);
+                        let dirty = self.dirty_paths.contains(tab);
+                        let label_text = format!(
+                            "{}{}{}",
+                            if is_pinned { "● " } else { "" },
+                            note_stem(tab).trim_end_matches(".canvas"),
+                            if dirty { " *" } else { "" }
+                        );
+                        let tab_w = (label_text.len() as f32 * 7.2 + 46.0).clamp(120.0, 200.0);
+                        let (tab_rect, tab_resp) = ui.allocate_exact_size(
+                            egui::vec2(tab_w, 32.0),
+                            egui::Sense::click(),
+                        );
+                        let hovered = tab_resp.hovered();
+                        let cr = CornerRadius {
+                            nw: 6,
+                            ne: 6,
+                            sw: 0,
+                            se: 0,
+                        };
+                        if is_active {
+                            ui.painter().rect_filled(tab_rect, cr, self.palette.bg_primary);
+                            // Paint 1px left/top/right border with open bottom joining editor seamlessly
+                            let bstroke = Stroke::new(1.0_f32, self.palette.border);
+                            ui.painter().line_segment(
+                                [egui::pos2(tab_rect.left() + 0.5, tab_rect.bottom()), egui::pos2(tab_rect.left() + 0.5, tab_rect.top() + 6.0)],
+                                bstroke,
+                            );
+                            ui.painter().line_segment(
+                                [egui::pos2(tab_rect.left() + 6.0, tab_rect.top() + 0.5), egui::pos2(tab_rect.right() - 6.0, tab_rect.top() + 0.5)],
+                                bstroke,
+                            );
+                            ui.painter().line_segment(
+                                [egui::pos2(tab_rect.right() - 0.5, tab_rect.top() + 6.0), egui::pos2(tab_rect.right() - 0.5, tab_rect.bottom())],
+                                bstroke,
+                            );
+                            // Seamless bridge covering tab bar bottom hairline
+                            ui.painter().line_segment(
+                                [egui::pos2(tab_rect.left() + 1.0, bottom_y - 0.5), egui::pos2(tab_rect.right() - 1.0, bottom_y - 0.5)],
+                                Stroke::new(2.0_f32, self.palette.bg_primary),
+                            );
+                        } else {
+                            if hovered {
+                                ui.painter().rect_filled(tab_rect, cr, self.palette.elevated);
+                            }
+                            if idx > 0 {
+                                ui.painter().line_segment(
+                                    [
+                                        egui::pos2(tab_rect.left(), tab_rect.top() + 8.0),
+                                        egui::pos2(tab_rect.left(), tab_rect.bottom() - 8.0),
+                                    ],
+                                    Stroke::new(1.0_f32, self.palette.border.linear_multiply(0.7)),
+                                );
+                            }
+                        }
+
+                        // Truncated tab label
+                        let max_chars = ((tab_w - 36.0) / 6.8).max(8.0) as usize;
+                        let display: String = if label_text.chars().count() > max_chars {
+                            format!("{}…", label_text.chars().take(max_chars.saturating_sub(1)).collect::<String>())
+                        } else {
+                            label_text
+                        };
+                        ui.painter().text(
+                            egui::pos2(tab_rect.left() + 12.0, tab_rect.center().y),
+                            egui::Align2::LEFT_CENTER,
+                            display,
+                            FontId::proportional(12.5),
+                            if is_active {
+                                self.palette.text
+                            } else if hovered {
+                                self.palette.text_secondary
+                            } else {
+                                self.palette.muted
+                            },
+                        );
+
+                        // Subtle close × hit region on right side of tab
+                        let close_rect = egui::Rect::from_center_size(
+                            egui::pos2(tab_rect.right() - 13.0, tab_rect.center().y),
+                            egui::vec2(16.0, 16.0),
+                        );
+                        let close_hovered = ui
+                            .ctx()
+                            .pointer_hover_pos()
+                            .is_some_and(|p| close_rect.contains(p));
+                        if !is_pinned && (is_active || hovered) {
+                            if close_hovered {
+                                ui.painter().rect_filled(close_rect, CornerRadius::same(3), self.palette.elevated);
+                            }
+                            paint_icon(
+                                ui.painter(),
+                                egui::Rect::from_center_size(close_rect.center(), egui::vec2(8.5, 8.5)),
+                                Icon::Close,
+                                if close_hovered { self.palette.text } else { self.palette.faint },
+                                1.35,
+                            );
+                        }
+
+                        if tab_resp.secondary_clicked() {
+                            toggle_pin = Some(tab.clone());
+                        } else if tab_resp.clicked() {
+                            if !is_pinned && close_hovered {
+                                close_tab = Some(tab.clone());
+                            } else {
                                 switch_tab = Some(tab.clone());
                             }
-                            let pin_r = ui.small_button(if is_pinned { "P" } else { "·" });
-                            if pin_r.on_hover_text("Pin tab").clicked() {
-                                toggle_pin = Some(tab.clone());
-                            }
-                            if !is_pinned && ui.small_button("×").clicked() {
-                                close_tab = Some(tab.clone());
-                            }
-                        });
-                    });
-            }
-
-            if self.show_graph_view {
-                ui.label(
-                    RichText::new("Global Graph View")
-                        .strong()
-                        .color(self.palette.accent_bright),
-                );
-            }
-
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if let Some(active) = self.workspace.active_tab.clone() {
-                    let starred = self.bookmarks.contains(&active);
-                    if ui
-                        .small_button(if starred { "★" } else { "☆" })
-                        .on_hover_text("Toggle bookmark")
-                        .clicked()
-                    {
-                        let _ = self.db.toggle_bookmark(&active);
-                        self.refresh_index_cache();
+                        }
                     }
-                }
-                if ui
-                    .small_button(if self.workspace.split_tab.is_some() { "1-Pane" } else { "Split Note" })
+
+                    // New note tab (+)
+                    if icon_button(
+                        ui,
+                        Icon::Plus,
+                        26.0,
+                        13.5,
+                        false,
+                        "New Note (Ctrl+N)",
+                        &self.palette,
+                    )
                     .clicked()
-                {
-                    let ctx = ui.ctx().clone();
-                    self.execute_command(CommandId::ToggleSplitPane, &ctx);
+                    {
+                        self.execute_command(CommandId::NewNote, ctx);
+                    }
+
+                    if self.show_graph_view {
+                        ui.add_space(6.0);
+                        ui.label(
+                            RichText::new("Global Graph")
+                                .strong()
+                                .size(12.5)
+                                .color(self.palette.accent_bright),
+                        );
+                    }
+
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        ui.spacing_mut().item_spacing.x = 4.0;
+                        if icon_button(
+                            ui,
+                            Icon::SidebarRight,
+                            28.0,
+                            15.0,
+                            self.workspace.right_sidebar_open,
+                            "Toggle right sidebar",
+                            &self.palette,
+                        )
+                        .clicked()
+                        {
+                            self.execute_command(CommandId::ToggleRightSidebar, ctx);
+                        }
+                        if icon_button(
+                            ui,
+                            Icon::SplitVertical,
+                            28.0,
+                            15.0,
+                            self.workspace.split_tab.is_some(),
+                            "Split pane",
+                            &self.palette,
+                        )
+                        .clicked()
+                        {
+                            self.execute_command(CommandId::ToggleSplitPane, ctx);
+                        }
+                    });
+                });
+
+                if let Some(t) = switch_tab {
+                    self.open_note(&t);
+                }
+                if let Some(t) = toggle_pin {
+                    if let Some(pos) = self.workspace.pinned_tabs.iter().position(|p| p == &t) {
+                        self.workspace.pinned_tabs.remove(pos);
+                    } else {
+                        self.workspace.pinned_tabs.push(t);
+                    }
+                    self.workspace_dirty = true;
+                }
+                if let Some(t) = close_tab {
+                    self.flush_dirty_buffers(true);
+                    self.workspace.open_tabs.retain(|x| x != &t);
+                    if self.workspace.active_tab.as_deref() == Some(t.as_str()) {
+                        self.workspace.active_tab = self.workspace.open_tabs.first().cloned();
+                        if let Some(ref next) = self.workspace.active_tab {
+                            self.title_edit_buf = note_stem(next).to_string();
+                        }
+                    }
+                    self.workspace_dirty = true;
                 }
             });
+    }
 
-            if let Some(t) = switch_tab {
-                self.open_note(&t);
-            }
-            if let Some(t) = toggle_pin {
-                if let Some(pos) = self.workspace.pinned_tabs.iter().position(|p| p == &t) {
-                    self.workspace.pinned_tabs.remove(pos);
-                } else {
-                    self.workspace.pinned_tabs.push(t);
-                }
-                self.workspace_dirty = true;
-            }
-            if let Some(t) = close_tab {
-                self.flush_dirty_buffers(true);
-                self.workspace.open_tabs.retain(|x| x != &t);
-                if self.workspace.active_tab.as_deref() == Some(t.as_str()) {
-                    self.workspace.active_tab = self.workspace.open_tabs.first().cloned();
-                    if let Some(ref next) = self.workspace.active_tab {
-                        self.title_edit_buf = note_stem(next).to_string();
-                    }
-                }
-                self.workspace_dirty = true;
-            }
-        });
-        ui.separator();
-
+    fn show_center_workspace(&mut self, ui: &mut Ui) {
         if self.show_graph_view {
             let active_ref = self.workspace.active_tab.clone();
             if let Some(clicked) =
@@ -1660,95 +2259,264 @@ impl GraphiteApp {
             return;
         }
 
-        // Inline title + action bar (primary pane)
+        // Breadcrumb bar (32px) + centered 700px readable column with inline 28px title
         if is_primary {
-            ui.horizontal(|ui| {
-                let title_resp = ui.add(
-                    TextEdit::singleline(&mut self.title_edit_buf)
-                        .font(FontId::proportional(24.0))
-                        .frame(false)
-                        .desired_width((ui.available_width() - 250.0).max(160.0)),
-                );
-                if title_resp.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter)) {
-                    self.commit_rename(rel_path, &self.title_edit_buf.clone());
-                    return;
-                }
-
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    ui.selectable_value(&mut self.editor_mode, EditorMode::Read, "Read");
-                    ui.selectable_value(&mut self.editor_mode, EditorMode::Split, "Split");
-                    ui.selectable_value(&mut self.editor_mode, EditorMode::Edit, "Edit");
-                    if ui.small_button("TODO").on_hover_text("Cycle task state").clicked() {
-                        self.apply_line_transform(rel_path, 0, cycle_task_keyword_on_line);
-                    }
-                    if ui.small_button("⇥").on_hover_text("Indent line").clicked() {
-                        self.apply_line_transform(rel_path, 0, indent_line);
-                    }
-                    if ui.small_button("⇤").on_hover_text("Outdent line").clicked() {
-                        self.apply_line_transform(rel_path, 0, unindent_line);
-                    }
-                });
-            });
-
-            // Collapsible YAML Properties panel
-            let current_text = self.buffers.get(rel_path).cloned().unwrap_or_default();
-            let (mut props, body_slice, _) = parse_frontmatter(&current_text);
-            let body_owned = body_slice.to_string();
-            let mut props_changed = false;
-
-            egui::CollapsingHeader::new(
-                RichText::new(format!("Properties · {}", props.len()))
-                    .small()
-                    .color(self.palette.muted),
-            )
-            .default_open(self.props_expanded)
-            .show(ui, |ui| {
-                let mut remove_key: Option<String> = None;
-                let keys: Vec<String> = props.keys().cloned().collect();
-                for k in keys {
+            Frame::new()
+                .fill(self.palette.bg_primary)
+                .inner_margin(Margin::symmetric(14, 4))
+                .show(ui, |ui| {
+                    ui.set_min_height(24.0);
                     ui.horizontal(|ui| {
-                        ui.label(
-                            RichText::new(&k)
-                                .monospace()
-                                .small()
-                                .color(self.palette.accent_bright),
-                        );
-                        if let Some(v) = props.get_mut(&k) {
-                            if ui
-                                .add(TextEdit::singleline(v).desired_width(240.0))
-                                .changed()
-                            {
-                                props_changed = true;
+                        ui.spacing_mut().item_spacing.x = 4.0;
+                        let can_back = self.nav_index > 0;
+                        let can_fwd = self.nav_index + 1 < self.nav_history.len();
+                        ui.add_enabled_ui(can_back, |ui| {
+                            if icon_button(ui, Icon::ArrowLeft, 24.0, 14.0, false, "Navigate Back", &self.palette).clicked() {
+                                self.navigate_back();
+                            }
+                        });
+                        ui.add_enabled_ui(can_fwd, |ui| {
+                            if icon_button(ui, Icon::ArrowRight, 24.0, 14.0, false, "Navigate Forward", &self.palette).clicked() {
+                                self.navigate_forward();
+                            }
+                        });
+                        ui.add_space(6.0);
+
+                        // Folder / Note breadcrumb
+                        let parts: Vec<&str> = rel_path.split('/').collect();
+                        for (idx, part) in parts.iter().enumerate() {
+                            if idx + 1 < parts.len() {
+                                ui.label(RichText::new(*part).size(12.0).color(self.palette.faint));
+                                ui.label(RichText::new("/").size(12.0).color(self.palette.faint));
+                            } else {
+                                ui.label(
+                                    RichText::new(part.trim_end_matches(".md"))
+                                        .size(12.0)
+                                        .color(self.palette.text_secondary),
+                                );
                             }
                         }
-                        if ui.small_button("×").clicked() {
-                            remove_key = Some(k);
-                        }
+
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            ui.spacing_mut().item_spacing.x = 4.0;
+                            ui.menu_button(
+                                RichText::new("⋮").size(15.0).color(self.palette.muted),
+                                |ui| {
+                                    if ui.button("Cycle Task State").clicked() {
+                                        self.apply_line_transform(rel_path, 0, cycle_task_keyword_on_line);
+                                        ui.close_menu();
+                                    }
+                                    if ui.button("Indent Line (Tab)").clicked() {
+                                        self.apply_line_transform(rel_path, 0, indent_line);
+                                        ui.close_menu();
+                                    }
+                                    if ui.button("Outdent Line (Shift+Tab)").clicked() {
+                                        self.apply_line_transform(rel_path, 0, unindent_line);
+                                        ui.close_menu();
+                                    }
+                                    ui.separator();
+                                    if ui.button("Export Note…").clicked() {
+                                        let suggested = rel_path.rsplit('/').next().unwrap_or(rel_path);
+                                        if let Some(dest) = rfd::FileDialog::new().set_file_name(suggested).save_file() {
+                                            let _ = export_single_file(&self.vault_root, rel_path, &dest);
+                                            self.set_status(format!("Exported {suggested}"));
+                                        }
+                                        ui.close_menu();
+                                    }
+                                },
+                            );
+                            let starred = self.bookmarks.contains(rel_path);
+                            if icon_button(
+                                ui,
+                                if starred { Icon::StarFilled } else { Icon::Star },
+                                24.0,
+                                13.5,
+                                starred,
+                                "Toggle bookmark",
+                                &self.palette,
+                            )
+                            .clicked()
+                            {
+                                let _ = self.db.toggle_bookmark(rel_path);
+                                self.refresh_index_cache();
+                            }
+                            if icon_button(
+                                ui,
+                                Icon::BookOpen,
+                                24.0,
+                                14.0,
+                                self.editor_mode == EditorMode::Read,
+                                "Reading View",
+                                &self.palette,
+                            )
+                            .clicked()
+                            {
+                                self.editor_mode = EditorMode::Read;
+                            }
+                            if icon_button(
+                                ui,
+                                Icon::SplitCols,
+                                24.0,
+                                14.0,
+                                self.editor_mode == EditorMode::Split,
+                                "Split Edit / Preview",
+                                &self.palette,
+                            )
+                            .clicked()
+                            {
+                                self.editor_mode = EditorMode::Split;
+                            }
+                            if icon_button(
+                                ui,
+                                Icon::EditPen,
+                                24.0,
+                                14.0,
+                                self.editor_mode == EditorMode::Edit,
+                                "Live Edit",
+                                &self.palette,
+                            )
+                            .clicked()
+                            {
+                                self.editor_mode = EditorMode::Edit;
+                            }
+                        });
                     });
-                }
-                if let Some(rk) = remove_key {
-                    props.remove(&rk);
-                    props_changed = true;
-                }
-                ui.horizontal(|ui| {
-                    ui.add(TextEdit::singleline(&mut self.new_prop_key).hint_text("key").desired_width(90.0));
-                    ui.add(TextEdit::singleline(&mut self.new_prop_val).hint_text("value").desired_width(150.0));
-                    if ui.small_button("+ Add").clicked() && !self.new_prop_key.trim().is_empty() {
-                        props.insert(self.new_prop_key.trim().to_string(), self.new_prop_val.trim().to_string());
-                        self.new_prop_key.clear();
-                        self.new_prop_val.clear();
-                        props_changed = true;
+                });
+
+            // Readable column (max 700px when readable_line_length is enabled; 28px top, 36px horizontal padding)
+            let avail_w = ui.available_width();
+            let col_w = if self.readable_line_length {
+                self.workspace.line_width.min((avail_w - 72.0).max(320.0))
+            } else {
+                (avail_w - 72.0).max(320.0)
+            };
+            let side_pad = ((avail_w - col_w) * 0.5).max(36.0);
+
+            ui.add_space(28.0);
+            let mut do_title_rename = false;
+            ui.horizontal(|ui| {
+                ui.add_space(side_pad);
+                ui.vertical(|ui| {
+                    ui.set_max_width(col_w);
+                    let title_resp = ui.add(
+                        TextEdit::singleline(&mut self.title_edit_buf)
+                            .font(FontId::proportional(28.0))
+                            .text_color(self.palette.text)
+                            .frame(false)
+                            .desired_width(col_w),
+                    );
+                    if title_resp.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter)) {
+                        do_title_rename = true;
+                        return;
                     }
+                    ui.add_space(8.0);
+
+                    // Sleek collapsible YAML Properties table with pill-shaped #tags
+                    let current_text = self.buffers.get(rel_path).cloned().unwrap_or_default();
+                    let (mut props, body_slice, _) = parse_frontmatter(&current_text);
+                    let body_owned = body_slice.to_string();
+                    let mut props_changed = false;
+
+                    egui::CollapsingHeader::new(
+                        RichText::new(format!("Properties · {}", props.len()))
+                            .size(12.0)
+                            .color(self.palette.muted),
+                    )
+                    .default_open(self.props_expanded)
+                    .show(ui, |ui| {
+                        let mut remove_key: Option<String> = None;
+                        let keys: Vec<String> = props.keys().cloned().collect();
+                        for k in keys {
+                            ui.horizontal(|ui| {
+                                ui.set_min_height(24.0);
+                                ui.add_sized(
+                                    [108.0, 20.0],
+                                    egui::Label::new(
+                                        RichText::new(&k)
+                                            .size(12.0)
+                                            .color(self.palette.muted),
+                                    ),
+                                );
+                                if k.eq_ignore_ascii_case("tags") {
+                                    let val_clone = props.get(&k).cloned().unwrap_or_default();
+                                    let cleaned = val_clone
+                                        .trim_matches(|c| c == '[' || c == ']')
+                                        .split(',')
+                                        .map(str::trim)
+                                        .filter(|s| !s.is_empty())
+                                        .map(String::from)
+                                        .collect::<Vec<_>>();
+                                    ui.horizontal_wrapped(|ui| {
+                                        for tag in cleaned {
+                                            Frame::new()
+                                                .fill(egui::Color32::from_rgba_unmultiplied(
+                                                    self.palette.accent.r(),
+                                                    self.palette.accent.g(),
+                                                    self.palette.accent.b(),
+                                                    40,
+                                                ))
+                                                .corner_radius(CornerRadius::same(10))
+                                                .inner_margin(Margin::symmetric(8, 2))
+                                                .show(ui, |ui| {
+                                                    ui.label(
+                                                        RichText::new(format!("#{tag}"))
+                                                            .size(11.5)
+                                                            .color(self.palette.accent_bright),
+                                                    );
+                                                });
+                                        }
+                                    });
+                                } else if let Some(v) = props.get_mut(&k) {
+                                    if ui
+                                        .add(TextEdit::singleline(v).frame(false).desired_width((col_w - 160.0).max(120.0)))
+                                        .changed()
+                                    {
+                                        props_changed = true;
+                                    }
+                                }
+                                if ui
+                                    .add(
+                                        egui::Button::new(RichText::new("×").size(12.0).color(self.palette.faint))
+                                            .fill(egui::Color32::TRANSPARENT)
+                                            .stroke(Stroke::NONE),
+                                    )
+                                    .clicked()
+                                {
+                                    remove_key = Some(k);
+                                }
+                            });
+                        }
+                        if let Some(rk) = remove_key {
+                            props.remove(&rk);
+                            props_changed = true;
+                        }
+                        ui.horizontal(|ui| {
+                            ui.add(TextEdit::singleline(&mut self.new_prop_key).hint_text("Add property…").desired_width(108.0));
+                            ui.add(TextEdit::singleline(&mut self.new_prop_val).hint_text("Value").desired_width(180.0));
+                            if ui.small_button("+ Add").clicked() && !self.new_prop_key.trim().is_empty() {
+                                props.insert(self.new_prop_key.trim().to_string(), self.new_prop_val.trim().to_string());
+                                self.new_prop_key.clear();
+                                self.new_prop_val.clear();
+                                props_changed = true;
+                            }
+                        });
+                    });
+
+                    if props_changed {
+                        let updated = serialize_with_frontmatter(&props, &body_owned);
+                        self.buffers.insert(rel_path.to_string(), updated);
+                        self.save_note_immediately(rel_path);
+                    }
+                    ui.add_space(10.0);
                 });
             });
-
-            if props_changed {
-                let updated = serialize_with_frontmatter(&props, &body_owned);
-                self.buffers.insert(rel_path.to_string(), updated);
-                self.save_note_immediately(rel_path);
+            if do_title_rename {
+                let new_title = self.title_edit_buf.clone();
+                self.commit_rename(rel_path, &new_title);
+                return;
             }
-            ui.separator();
         } else {
+            ui.add_space(12.0);
             ui.label(RichText::new(note_stem(rel_path)).strong().color(self.palette.accent_bright));
             ui.separator();
         }
@@ -2026,23 +2794,62 @@ impl GraphiteApp {
     }
 
     fn show_modals(&mut self, ctx: &egui::Context) {
+        if self.modal != ModalKind::None {
+            let screen = ctx.screen_rect();
+            egui::Area::new(egui::Id::new("modal_backdrop"))
+                .order(egui::Order::Middle)
+                .fixed_pos(screen.min)
+                .show(ctx, |ui| {
+                    let (_, resp) = ui.allocate_exact_size(screen.size(), egui::Sense::click());
+                    ui.painter().rect_filled(
+                        screen,
+                        0.0,
+                        egui::Color32::from_black_alpha(if self.palette.is_dark { 140 } else { 72 }),
+                    );
+                    if resp.clicked() {
+                        self.modal = ModalKind::None;
+                    }
+                });
+        }
         match self.modal {
             ModalKind::None => {}
             ModalKind::QuickSwitcher => {
                 let mut open = true;
+                let frame = Frame::new()
+                    .fill(self.palette.bg_secondary)
+                    .stroke(Stroke::new(1.0_f32, self.palette.border_subtle))
+                    .corner_radius(CornerRadius::same(8))
+                    .inner_margin(Margin::same(10))
+                    .shadow(egui::epaint::Shadow {
+                        offset: [0, 12],
+                        blur: 32,
+                        spread: 0,
+                        color: egui::Color32::from_black_alpha(150),
+                    });
                 egui::Window::new("Quick Switcher")
-                    .open(&mut open)
+                    .title_bar(false)
                     .collapsible(false)
                     .resizable(false)
-                    .anchor(egui::Align2::CENTER_TOP, [0.0, 90.0])
-                    .fixed_size([480.0, 320.0])
+                    .anchor(egui::Align2::CENTER_TOP, [0.0, 84.0])
+                    .fixed_size([560.0, 360.0])
+                    .frame(frame)
                     .show(ctx, |ui| {
                         let resp = ui.add(
                             TextEdit::singleline(&mut self.switcher_query)
-                                .hint_text("Type a note name or alias… (Enter creates if missing)")
+                                .font(FontId::proportional(16.0))
+                                .frame(false)
+                                .hint_text("Find or create a note…")
                                 .desired_width(ui.available_width()),
                         );
                         resp.request_focus();
+                        ui.add_space(6.0);
+                        let div = ui.available_rect_before_wrap();
+                        ui.painter().line_segment(
+                            [egui::pos2(div.left(), div.top()), egui::pos2(div.right(), div.top())],
+                            Stroke::new(1.0_f32, self.palette.border),
+                        );
+                        ui.add_space(6.0);
+
                         let matches = self.db.fuzzy_find_notes(&self.switcher_query).unwrap_or_default();
                         let enter = ui.input(|i| i.key_pressed(Key::Enter));
 
@@ -2053,19 +2860,36 @@ impl GraphiteApp {
                                 let q = self.switcher_query.clone();
                                 self.open_or_create_by_link(&q);
                             }
-                            self.modal = ModalKind::None;
+                            open = false;
                         }
 
-                        ui.separator();
-                        ScrollArea::vertical().show(ui, |ui| {
-                            for n in matches.into_iter().take(20) {
-                                ui.horizontal(|ui| {
-                                    if ui.selectable_label(false, RichText::new(&n.title).strong()).clicked() {
-                                        self.open_note(&n.path);
-                                        self.modal = ModalKind::None;
-                                    }
-                                    ui.label(RichText::new(&n.path).small().color(self.palette.faint));
-                                });
+                        ScrollArea::vertical().id_salt("qs_scroll").show(ui, |ui| {
+                            for (idx, n) in matches.into_iter().take(24).enumerate() {
+                                let (rr, r) = ui.allocate_exact_size(
+                                    egui::vec2(ui.available_width(), 34.0),
+                                    egui::Sense::click(),
+                                );
+                                if idx == 0 || r.hovered() {
+                                    ui.painter().rect_filled(rr, CornerRadius::same(5), self.palette.elevated);
+                                }
+                                ui.painter().text(
+                                    egui::pos2(rr.left() + 10.0, rr.center().y - 5.0),
+                                    egui::Align2::LEFT_CENTER,
+                                    &n.title,
+                                    FontId::proportional(13.5),
+                                    self.palette.text,
+                                );
+                                ui.painter().text(
+                                    egui::pos2(rr.left() + 10.0, rr.center().y + 8.0),
+                                    egui::Align2::LEFT_CENTER,
+                                    &n.path,
+                                    FontId::proportional(11.0),
+                                    self.palette.faint,
+                                );
+                                if r.clicked() {
+                                    self.open_note(&n.path);
+                                    open = false;
+                                }
                             }
                         });
                     });
@@ -2074,24 +2898,43 @@ impl GraphiteApp {
                 }
             }
             ModalKind::CommandPalette => {
-                let mut open = true;
                 let mut run_cmd: Option<CommandId> = None;
                 let mut run_plugin_cmd: Option<(String, String)> = None;
                 let plugin_cmds = self.plugins.enabled_commands();
+                let frame = Frame::new()
+                    .fill(self.palette.bg_secondary)
+                    .stroke(Stroke::new(1.0_f32, self.palette.border_subtle))
+                    .corner_radius(CornerRadius::same(8))
+                    .inner_margin(Margin::same(10))
+                    .shadow(egui::epaint::Shadow {
+                        offset: [0, 12],
+                        blur: 32,
+                        spread: 0,
+                        color: egui::Color32::from_black_alpha(150),
+                    });
                 egui::Window::new("Command Palette")
-                    .open(&mut open)
+                    .title_bar(false)
                     .collapsible(false)
                     .resizable(false)
-                    .anchor(egui::Align2::CENTER_TOP, [0.0, 90.0])
-                    .fixed_size([500.0, 340.0])
+                    .anchor(egui::Align2::CENTER_TOP, [0.0, 84.0])
+                    .fixed_size([560.0, 380.0])
+                    .frame(frame)
                     .show(ctx, |ui| {
                         let resp = ui.add(
                             TextEdit::singleline(&mut self.command_query)
-                                .hint_text("Search commands…")
+                                .font(FontId::proportional(16.0))
+                                .frame(false)
+                                .hint_text("Type a command…")
                                 .desired_width(ui.available_width()),
                         );
                         resp.request_focus();
-                        ui.separator();
+                        ui.add_space(6.0);
+                        let div = ui.available_rect_before_wrap();
+                        ui.painter().line_segment(
+                            [egui::pos2(div.left(), div.top()), egui::pos2(div.right(), div.top())],
+                            Stroke::new(1.0_f32, self.palette.border),
+                        );
+                        ui.add_space(6.0);
 
                         let q = self.command_query.to_lowercase();
                         let mut matched: Vec<(i32, &CommandEntry)> = COMMANDS
@@ -2115,31 +2958,65 @@ impl GraphiteApp {
                             }
                         }
 
-                        ScrollArea::vertical().show(ui, |ui| {
-                            for (_, cmd) in matched {
-                                ui.horizontal(|ui| {
-                                    if ui.selectable_label(false, cmd.label).clicked() {
-                                        run_cmd = Some(cmd.id);
+                        ScrollArea::vertical().id_salt("cmd_scroll").show(ui, |ui| {
+                            for (idx, (_, cmd)) in matched.into_iter().enumerate() {
+                                let (rr, r) = ui.allocate_exact_size(
+                                    egui::vec2(ui.available_width(), 30.0),
+                                    egui::Sense::click(),
+                                );
+                                if idx == 0 || r.hovered() {
+                                    ui.painter().rect_filled(rr, CornerRadius::same(5), self.palette.elevated);
+                                }
+                                ui.painter().text(
+                                    egui::pos2(rr.left() + 10.0, rr.center().y),
+                                    egui::Align2::LEFT_CENTER,
+                                    cmd.label,
+                                    FontId::proportional(13.0),
+                                    self.palette.text,
+                                );
+                                if let Some(hk_key) = cmd.shortcut_key {
+                                    if let Some(binding) = self.hotkeys.bindings.get(hk_key) {
+                                        let pill_w = (binding.len() as f32 * 6.8 + 14.0).max(40.0);
+                                        let pill_r = egui::Rect::from_center_size(
+                                            egui::pos2(rr.right() - pill_w * 0.5 - 8.0, rr.center().y),
+                                            egui::vec2(pill_w, 20.0),
+                                        );
+                                        ui.painter().rect_filled(pill_r, CornerRadius::same(4), self.palette.bg_primary);
+                                        ui.painter().rect_stroke(
+                                            pill_r,
+                                            CornerRadius::same(4),
+                                            Stroke::new(1.0_f32, self.palette.border),
+                                            egui::StrokeKind::Inside,
+                                        );
+                                        ui.painter().text(
+                                            pill_r.center(),
+                                            egui::Align2::CENTER_CENTER,
+                                            binding,
+                                            FontId::monospace(10.5),
+                                            self.palette.muted,
+                                        );
                                     }
-                                    if let Some(hk_key) = cmd.shortcut_key {
-                                        if let Some(binding) = self.hotkeys.bindings.get(hk_key) {
-                                            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                                                ui.label(
-                                                    RichText::new(binding)
-                                                        .monospace()
-                                                        .small()
-                                                        .color(self.palette.faint),
-                                                );
-                                            });
-                                        }
-                                    }
-                                });
+                                }
+                                if r.clicked() {
+                                    run_cmd = Some(cmd.id);
+                                }
                             }
                             for pc in matched_plugins {
-                                if ui
-                                    .selectable_label(false, RichText::new(&pc.label).color(self.palette.accent_bright))
-                                    .clicked()
-                                {
+                                let (rr, r) = ui.allocate_exact_size(
+                                    egui::vec2(ui.available_width(), 30.0),
+                                    egui::Sense::click(),
+                                );
+                                if r.hovered() {
+                                    ui.painter().rect_filled(rr, CornerRadius::same(5), self.palette.elevated);
+                                }
+                                ui.painter().text(
+                                    egui::pos2(rr.left() + 10.0, rr.center().y),
+                                    egui::Align2::LEFT_CENTER,
+                                    &pc.label,
+                                    FontId::proportional(13.0),
+                                    self.palette.accent_bright,
+                                );
+                                if r.clicked() {
                                     run_plugin_cmd = Some((pc.plugin_id.clone(), pc.id.clone()));
                                 }
                             }
@@ -2151,8 +3028,6 @@ impl GraphiteApp {
                 } else if let Some((pid, cid)) = run_plugin_cmd {
                     self.modal = ModalKind::None;
                     self.run_plugin_command(&pid, &cid);
-                } else if !open {
-                    self.modal = ModalKind::None;
                 }
             }
             ModalKind::Settings => {
@@ -2164,160 +3039,298 @@ impl GraphiteApp {
                 egui::Window::new("Graphite Settings")
                     .open(&mut open)
                     .collapsible(false)
-                    .resizable(true)
+                    .resizable(false)
                     .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
-                    .default_size([560.0, 480.0])
+                    .fixed_size([780.0, 540.0])
+                    .frame(
+                        Frame::new()
+                            .fill(self.palette.bg_primary)
+                            .stroke(Stroke::new(1.0_f32, self.palette.border_subtle))
+                            .corner_radius(CornerRadius::same(8))
+                            .inner_margin(Margin::same(10)),
+                    )
                     .show(ctx, |ui| {
-                        ScrollArea::vertical().show(ui, |ui| {
-                            ui.heading("Appearance (TOML Themes)");
-                            ui.horizontal_wrapped(|ui| {
-                                for t in &self.themes {
-                                    let active = t.name == self.workspace.active_theme;
-                                    if ui.selectable_label(active, &t.name).clicked() {
-                                        self.workspace.active_theme = t.name.clone();
-                                        self.workspace.accent_override = None;
-                                        let c = hex_to_color32(&t.colors.accent);
-                                        self.accent_picker_rgb = [
-                                            c.r() as f32 / 255.0,
-                                            c.g() as f32 / 255.0,
-                                            c.b() as f32 / 255.0,
-                                        ];
-                                        theme_changed = true;
-                                    }
-                                }
-                            });
-
-                            ui.horizontal(|ui| {
-                                ui.label("Accent color");
-                                if ui.color_edit_button_rgb(&mut self.accent_picker_rgb).changed() {
-                                    let rgb = [
-                                        (self.accent_picker_rgb[0] * 255.0) as u8,
-                                        (self.accent_picker_rgb[1] * 255.0) as u8,
-                                        (self.accent_picker_rgb[2] * 255.0) as u8,
-                                    ];
-                                    self.workspace.accent_override = Some(rgb_to_hex(rgb));
-                                    theme_changed = true;
-                                }
-                                if ui.small_button("Reset").clicked() {
-                                    self.workspace.accent_override = None;
-                                    theme_changed = true;
-                                }
-                                if ui.small_button("Reload TOML Themes").clicked() {
-                                    reload_toml = true;
-                                }
-                            });
-                            ui.label(
-                                RichText::new(format!("Theme folder: {}", themes_dir(&self.vault_root).display()))
-                                    .monospace()
-                                    .small()
-                                    .color(self.palette.faint),
-                            );
-
-                            ui.add_space(6.0);
-                            if ui
-                                .add(egui::Slider::new(&mut self.workspace.font_size, 12.0..=22.0).text("Font size"))
-                                .changed()
-                            {
-                                theme_changed = true;
-                            }
-                            if ui
-                                .add(egui::Slider::new(&mut self.workspace.line_width, 520.0..=1200.0).text("Editor line width"))
-                                .changed()
-                            {
-                                theme_changed = true;
-                            }
-
-                            ui.separator();
-                            ui.heading("Vault & Daily Notes");
-                            ui.horizontal(|ui| {
-                                ui.label(RichText::new(self.vault_root.display().to_string()).monospace().small());
-                                if ui.button("Open Vault…").clicked() {
-                                    pick_vault = true;
-                                }
-                            });
-                            ui.horizontal(|ui| {
-                                ui.label("Daily folder:");
-                                if ui.text_edit_singleline(&mut self.workspace.daily_notes_folder).changed() {
-                                    self.workspace_dirty = true;
-                                }
-                            });
-                            ui.horizontal(|ui| {
-                                ui.label("Date format:");
-                                if ui.text_edit_singleline(&mut self.workspace.daily_date_format).changed() {
-                                    self.workspace_dirty = true;
-                                }
-                            });
-
-                            ui.separator();
-                            ui.heading("Hotkeys (.vault/hotkeys.toml)");
-                            let mut hk_changed = false;
-                            let keys: Vec<String> = self.hotkeys.bindings.keys().cloned().collect();
-                            for k in keys {
-                                ui.horizontal(|ui| {
-                                    ui.label(RichText::new(&k).monospace().small().color(self.palette.muted));
-                                    if let Some(val) = self.hotkeys.bindings.get_mut(&k) {
-                                        if ui.add(TextEdit::singleline(val).desired_width(130.0)).changed() {
-                                            hk_changed = true;
-                                        }
-                                    }
-                                });
-                            }
-                            if hk_changed {
-                                let _ = save_hotkeys(&self.vault_root, &self.hotkeys);
-                            }
-
-                            ui.separator();
-                            ui.heading("Backup & Transfer");
-                            ui.horizontal(|ui| {
-                                if ui.button("Export Vault Backup…").clicked() {
-                                    if let Some(dest) = rfd::FileDialog::new().pick_folder() {
-                                        match export_vault_backup(&self.vault_root, &dest) {
-                                            Ok(r) => self.set_status(format!(
-                                                "Exported {} files",
-                                                r.exported_files
-                                            )),
-                                            Err(e) => self.set_status(format!("Export failed: {e}")),
-                                        }
-                                    }
-                                }
-                                if ui.button("Import Files…").clicked() {
-                                    if let Some(files) = rfd::FileDialog::new()
-                                        .add_filter("Notes & Media", &["md", "canvas", "png", "jpg", "jpeg", "webp", "svg"])
-                                        .pick_files()
-                                    {
-                                        match import_files_into_vault(&self.vault_root, &files) {
-                                            Ok(r) => {
-                                                let _ = self.db.scan_vault(&self.vault_root);
-                                                self.refresh_index_cache();
-                                                self.set_status(format!(
-                                                    "Imported {} notes, {} images",
-                                                    r.imported_notes, r.imported_attachments
-                                                ));
+                        ui.horizontal_top(|ui| {
+                            // Left category nav column (190px, #262626)
+                            Frame::new()
+                                .fill(self.palette.bg_secondary)
+                                .stroke(Stroke::new(1.0_f32, self.palette.border))
+                                .corner_radius(CornerRadius::same(6))
+                                .inner_margin(Margin::same(8))
+                                .show(ui, |ui| {
+                                    ui.set_width(174.0);
+                                    ui.set_min_height(468.0);
+                                    ui.vertical(|ui| {
+                                        ui.spacing_mut().item_spacing.y = 2.0;
+                                        for (tab, label) in [
+                                            (SettingsTab::General, "General"),
+                                            (SettingsTab::Editor, "Editor"),
+                                            (SettingsTab::Appearance, "Appearance"),
+                                            (SettingsTab::Hotkeys, "Hotkeys"),
+                                            (SettingsTab::CorePlugins, "Plugins"),
+                                            (SettingsTab::Vault, "Vault"),
+                                        ] {
+                                            let active = self.settings_tab == tab;
+                                            let resp = ui.add_sized(
+                                                [158.0, 28.0],
+                                                egui::Button::new(
+                                                    RichText::new(label)
+                                                        .size(13.0)
+                                                        .color(if active {
+                                                            self.palette.accent_bright
+                                                        } else {
+                                                            self.palette.text_secondary
+                                                        }),
+                                                )
+                                                .fill(if active {
+                                                    self.palette.active_item
+                                                } else {
+                                                    egui::Color32::TRANSPARENT
+                                                })
+                                                .corner_radius(CornerRadius::same(5)),
+                                            );
+                                            if resp.clicked() {
+                                                self.settings_tab = tab;
                                             }
-                                            Err(e) => self.set_status(format!("Import failed: {e}")),
                                         }
+                                    });
+                                });
+
+                            ui.add_space(14.0);
+
+                            // Right scrollable settings pane (#1e1e1e)
+                            ScrollArea::vertical().id_salt("settings_scroll").show(ui, |ui| {
+                                ui.set_min_width(540.0);
+                                match self.settings_tab {
+                                    SettingsTab::General => {
+                                        ui.heading("General");
+                                        ui.add_space(8.0);
+                                        ui.horizontal(|ui| {
+                                            ui.label("Daily notes folder:");
+                                            if ui.text_edit_singleline(&mut self.workspace.daily_notes_folder).changed() {
+                                                self.workspace_dirty = true;
+                                            }
+                                        });
+                                        ui.horizontal(|ui| {
+                                            ui.label("Date format:");
+                                            if ui.text_edit_singleline(&mut self.workspace.daily_date_format).changed() {
+                                                self.workspace_dirty = true;
+                                            }
+                                        });
+                                        ui.add_space(8.0);
+                                        ui.checkbox(&mut self.props_expanded, "Expand YAML Properties by default");
+                                    }
+                                    SettingsTab::Editor => {
+                                        ui.heading("Editor");
+                                        ui.add_space(8.0);
+                                        ui.checkbox(
+                                            &mut self.readable_line_length,
+                                            "Readable line length (center document column)",
+                                        );
+                                        ui.add_space(6.0);
+                                        if ui
+                                            .add(egui::Slider::new(&mut self.workspace.font_size, 12.0..=22.0).text("Base font size (px)"))
+                                            .changed()
+                                        {
+                                            theme_changed = true;
+                                        }
+                                        if ui
+                                            .add(egui::Slider::new(&mut self.workspace.line_width, 520.0..=1100.0).text("Readable line width (px)"))
+                                            .changed()
+                                        {
+                                            theme_changed = true;
+                                        }
+                                        ui.add_space(6.0);
+                                        ui.label(
+                                            RichText::new("Heading scale tracks body font size automatically (H1 26px down to H6 15px).")
+                                                .small()
+                                                .color(self.palette.muted),
+                                        );
+                                    }
+                                    SettingsTab::Appearance => {
+                                        ui.heading("Appearance");
+                                        ui.add_space(6.0);
+                                        ui.label(
+                                            RichText::new("Theme Presets (.vault/themes/*.toml)")
+                                                .small()
+                                                .color(self.palette.muted),
+                                        );
+                                        ui.add_space(4.0);
+                                        // 4 styled theme cards
+                                        ui.horizontal_wrapped(|ui| {
+                                            for t in &self.themes {
+                                                let active = t.name == self.workspace.active_theme;
+                                                let bg = hex_to_color32(&t.colors.background_primary);
+                                                let sb = hex_to_color32(&t.colors.background_secondary);
+                                                let ac = hex_to_color32(&t.colors.accent_bright);
+                                                let fg = hex_to_color32(&t.colors.text_primary);
+                                                let card = Frame::new()
+                                                    .fill(sb)
+                                                    .stroke(Stroke::new(
+                                                        if active { 2.0_f32 } else { 1.0_f32 },
+                                                        if active { self.palette.accent_bright } else { self.palette.border },
+                                                    ))
+                                                    .corner_radius(CornerRadius::same(8))
+                                                    .inner_margin(Margin::same(10));
+                                                let inner_resp = card.show(ui, |ui| {
+                                                    ui.set_width(112.0);
+                                                    let (sw_rect, _) = ui.allocate_exact_size(egui::vec2(112.0, 32.0), egui::Sense::hover());
+                                                    ui.painter().rect_filled(sw_rect, CornerRadius::same(4), bg);
+                                                    ui.painter().circle_filled(sw_rect.right_center() - egui::vec2(16.0, 0.0), 7.0, ac);
+                                                    ui.add_space(4.0);
+                                                    ui.label(RichText::new(&t.name).strong().size(12.5).color(fg));
+                                                });
+                                                if ui
+                                                    .interact(inner_resp.response.rect, ui.id().with(&t.name), egui::Sense::click())
+                                                    .clicked()
+                                                {
+                                                    self.workspace.active_theme = t.name.clone();
+                                                    self.workspace.accent_override = None;
+                                                    let c = hex_to_color32(&t.colors.accent);
+                                                    self.accent_picker_rgb = [
+                                                        c.r() as f32 / 255.0,
+                                                        c.g() as f32 / 255.0,
+                                                        c.b() as f32 / 255.0,
+                                                    ];
+                                                    theme_changed = true;
+                                                }
+                                            }
+                                        });
+
+                                        ui.add_space(10.0);
+                                        ui.horizontal(|ui| {
+                                            ui.label("Accent color:");
+                                            if ui.color_edit_button_rgb(&mut self.accent_picker_rgb).changed() {
+                                                let rgb = [
+                                                    (self.accent_picker_rgb[0] * 255.0) as u8,
+                                                    (self.accent_picker_rgb[1] * 255.0) as u8,
+                                                    (self.accent_picker_rgb[2] * 255.0) as u8,
+                                                ];
+                                                self.workspace.accent_override = Some(rgb_to_hex(rgb));
+                                                theme_changed = true;
+                                            }
+                                            if ui.small_button("Reset").clicked() {
+                                                self.workspace.accent_override = None;
+                                                theme_changed = true;
+                                            }
+                                            if ui.small_button("Reload TOML").clicked() {
+                                                reload_toml = true;
+                                            }
+                                        });
+                                        ui.label(
+                                            RichText::new(format!("Folder: {}", themes_dir(&self.vault_root).display()))
+                                                .monospace()
+                                                .small()
+                                                .color(self.palette.faint),
+                                        );
+                                    }
+                                    SettingsTab::Hotkeys => {
+                                        ui.heading("Hotkeys (.vault/hotkeys.toml)");
+                                        ui.add_space(8.0);
+                                        let mut hk_changed = false;
+                                        let keys: Vec<String> = self.hotkeys.bindings.keys().cloned().collect();
+                                        for k in keys {
+                                            ui.horizontal(|ui| {
+                                                ui.add_sized(
+                                                    [180.0, 22.0],
+                                                    egui::Label::new(
+                                                        RichText::new(&k)
+                                                            .monospace()
+                                                            .small()
+                                                            .color(self.palette.text_secondary),
+                                                    ),
+                                                );
+                                                if let Some(val) = self.hotkeys.bindings.get_mut(&k) {
+                                                    if ui.add(TextEdit::singleline(val).desired_width(140.0)).changed() {
+                                                        hk_changed = true;
+                                                    }
+                                                }
+                                            });
+                                        }
+                                        if hk_changed {
+                                            let _ = save_hotkeys(&self.vault_root, &self.hotkeys);
+                                        }
+                                    }
+                                    SettingsTab::CorePlugins => {
+                                        ui.heading("Core Plugins (Pure Rust)");
+                                        ui.add_space(8.0);
+                                        let manifests = self.plugins.manifests();
+                                        let mut toggle_plugin: Option<(String, bool)> = None;
+                                        for m in manifests {
+                                            let mut enabled = m.enabled;
+                                            Frame::new()
+                                                .fill(self.palette.bg_secondary)
+                                                .stroke(Stroke::new(1.0_f32, self.palette.border))
+                                                .corner_radius(CornerRadius::same(6))
+                                                .inner_margin(Margin::symmetric(10, 8))
+                                                .show(ui, |ui| {
+                                                    ui.set_width(ui.available_width());
+                                                    if ui
+                                                        .checkbox(&mut enabled, format!("{}  v{}", m.name, m.version))
+                                                        .changed()
+                                                    {
+                                                        toggle_plugin = Some((m.id, enabled));
+                                                    }
+                                                    ui.label(
+                                                        RichText::new(&m.description)
+                                                            .small()
+                                                            .color(self.palette.muted),
+                                                    );
+                                                });
+                                            ui.add_space(4.0);
+                                        }
+                                        if let Some((pid, val)) = toggle_plugin {
+                                            self.plugins.set_enabled(&pid, val);
+                                            let _ = self.plugins.save_state(&self.vault_root);
+                                        }
+                                    }
+                                    SettingsTab::Vault => {
+                                        ui.heading("Vault & Backup");
+                                        ui.add_space(8.0);
+                                        ui.label(
+                                            RichText::new(self.vault_root.display().to_string())
+                                                .monospace()
+                                                .small()
+                                                .color(self.palette.text_secondary),
+                                        );
+                                        ui.add_space(6.0);
+                                        ui.horizontal(|ui| {
+                                            if ui.button("Open Vault…").clicked() {
+                                                pick_vault = true;
+                                            }
+                                            if ui.button("Export Vault Backup…").clicked() {
+                                                if let Some(dest) = rfd::FileDialog::new().pick_folder() {
+                                                    match export_vault_backup(&self.vault_root, &dest) {
+                                                        Ok(r) => self.set_status(format!(
+                                                            "Exported {} files",
+                                                            r.exported_files
+                                                        )),
+                                                        Err(e) => self.set_status(format!("Export failed: {e}")),
+                                                    }
+                                                }
+                                            }
+                                            if ui.button("Import Files…").clicked() {
+                                                if let Some(files) = rfd::FileDialog::new()
+                                                    .add_filter("Notes & Media", &["md", "canvas", "png", "jpg", "jpeg", "webp", "svg"])
+                                                    .pick_files()
+                                                {
+                                                    match import_files_into_vault(&self.vault_root, &files) {
+                                                        Ok(r) => {
+                                                            let _ = self.db.scan_vault(&self.vault_root);
+                                                            self.refresh_index_cache();
+                                                            self.set_status(format!(
+                                                                "Imported {} notes, {} images",
+                                                                r.imported_notes, r.imported_attachments
+                                                            ));
+                                                        }
+                                                        Err(e) => self.set_status(format!("Import failed: {e}")),
+                                                    }
+                                                }
+                                            }
+                                        });
                                     }
                                 }
                             });
-
-                            ui.separator();
-                            ui.heading("Plugins (Pure Rust)");
-                            let manifests = self.plugins.manifests();
-                            let mut toggle_plugin: Option<(String, bool)> = None;
-                            for m in manifests {
-                                let mut enabled = m.enabled;
-                                if ui
-                                    .checkbox(&mut enabled, format!("{} (v{})", m.name, m.version))
-                                    .on_hover_text(&m.description)
-                                    .changed()
-                                {
-                                    toggle_plugin = Some((m.id, enabled));
-                                }
-                            }
-                            if let Some((pid, val)) = toggle_plugin {
-                                self.plugins.set_enabled(&pid, val);
-                                let _ = self.plugins.save_state(&self.vault_root);
-                            }
                         });
                     });
 
@@ -2356,16 +3369,17 @@ impl eframe::App for GraphiteApp {
             self.set_status("Saved");
         }
 
+        self.show_tab_bar(ctx);
+        self.show_status_bar(ctx);
         self.show_ribbon(ctx);
         self.show_left_sidebar(ctx);
         self.show_right_sidebar(ctx);
-        self.show_status_bar(ctx);
 
         egui::CentralPanel::default()
             .frame(
                 Frame::new()
                     .fill(self.palette.bg_primary)
-                    .inner_margin(Margin::symmetric(12, 8)),
+                    .inner_margin(Margin::same(0)),
             )
             .show(ctx, |ui| {
                 self.show_center_workspace(ui);

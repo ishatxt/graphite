@@ -21,7 +21,7 @@ const LABELS = [
   'SQLite FTS5',
   'Graph View',
   'Outliner',
-  'Tauri v2',
+  'eframe / egui',
   'Canvas',
   'Backlinks',
 ];

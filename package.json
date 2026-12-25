@@ -1,0 +1,12 @@
+{
+  "name": "graphite-preview",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "if [ ! -d website/node_modules ]; then npm --prefix website ci; fi && npm --prefix website run dev -- --host 0.0.0.0 --port 3000",
+    "build": "npm --prefix website run build",
+    "preview": "npm --prefix website run preview -- --host 0.0.0.0 --port 3000",
+    "lint": "npm --prefix website exec -- tsc -p website/tsconfig.json --noEmit"
+  }
+}

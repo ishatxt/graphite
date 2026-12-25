@@ -4,6 +4,7 @@ import { ScrollTrigger } from 'gsap/ScrollTrigger';
 import Lenis from 'lenis';
 import { ArrowUpRight, Download } from 'lucide-react';
 import { AppShowcaseFrame, THEME_PALETTES } from './components/AppShowcaseFrame';
+import { CompetitorComparison } from './components/CompetitorComparison';
 import { DownloadSection } from './components/DownloadSection';
 import { EngineBenchmarks } from './components/EngineBenchmarks';
 import { Footer } from './components/Footer';
@@ -184,9 +185,9 @@ export default function App() {
               data-hero-reveal
               className="mx-auto mt-6 max-w-2xl text-[16px] leading-relaxed text-[#999999] md:text-[18px]"
             >
-              Plain <code className="font-mono-tabular text-[#dcddde]">.md</code> ownership on your
-              disk, zero Electron bloat, and seamless Obsidian + Logseq workflows—engineered on
-              Rust and Tauri v2.
+              The blazing-fast, local-first Markdown knowledge base forged in pure Rust. Plain{' '}
+              <code className="font-mono-tabular text-[#dadada]">.md</code> ownership on your
+              disk, zero Electron bloat, and a native GPU graph view.
             </p>
 
             <div
@@ -228,6 +229,7 @@ export default function App() {
         <PinnedFeatures />
         <ThemePlayground />
         <EngineBenchmarks />
+        <CompetitorComparison />
         <DownloadSection initialPlatform={detectedOS} />
       </main>
 

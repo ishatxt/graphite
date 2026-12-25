@@ -286,7 +286,7 @@ fn append_inline_highlighted(
     }
 }
 
-/// Render interactive Obsidian-styled Reading View for a Markdown note.
+/// Render interactive Graphite Reading View for a Markdown note.
 /// `preview_lookup` optionally returns `(title, snippet)` for `[[wikilink]]` hover previews
 /// and `![[embed]]` transclusion cards.
 pub fn render_reading_view(
@@ -321,10 +321,10 @@ pub fn render_reading_view(
                 i += 1;
             }
             Frame::new()
-                .fill(palette.ribbon)
-                .stroke(Stroke::new(1.0, palette.border))
+                .fill(palette.tab_bar)
+                .stroke(Stroke::new(1.0_f32, palette.border))
                 .corner_radius(CornerRadius::same(6))
-                .inner_margin(Margin::same(12))
+                .inner_margin(Margin::symmetric(16, 12))
                 .show(ui, |ui| {
                     ui.set_width(ui.available_width());
                     if !lang.is_empty() {
@@ -368,32 +368,45 @@ pub fn render_reading_view(
                     }
                 }
                 let bar_color = match kind {
-                    CalloutKind::Info | CalloutKind::Note => palette.callout_info,
-                    CalloutKind::Warning => palette.callout_warning,
-                    CalloutKind::Tip => palette.callout_tip,
-                    CalloutKind::Danger => palette.danger,
-                    _ => palette.accent_bright,
+                    CalloutKind::Info | CalloutKind::Note => palette.blue,
+                    CalloutKind::Warning => palette.orange,
+                    CalloutKind::Tip => palette.green,
+                    CalloutKind::Danger => palette.red,
+                    _ => palette.cyan,
                 };
-                Frame::new()
+                let inner_resp = Frame::new()
                     .fill(Color32::from_rgba_unmultiplied(
                         bar_color.r(),
                         bar_color.g(),
                         bar_color.b(),
-                        24,
+                        22,
                     ))
-                    .stroke(Stroke::new(1.0, bar_color.linear_multiply(0.45)))
+                    .stroke(Stroke::new(
+                        1.0_f32,
+                        Color32::from_rgba_unmultiplied(
+                            bar_color.r(),
+                            bar_color.g(),
+                            bar_color.b(),
+                            48,
+                        ),
+                    ))
                     .corner_radius(CornerRadius::same(6))
-                    .inner_margin(Margin::symmetric(12, 10))
+                    .inner_margin(Margin {
+                        left: 16,
+                        right: 12,
+                        top: 10,
+                        bottom: 10,
+                    })
                     .show(ui, |ui| {
                         ui.set_width(ui.available_width());
                         ui.label(
                             RichText::new(title)
                                 .strong()
-                                .size(palette.font_size - 0.5)
+                                .size((palette.font_size - 0.5).max(12.5))
                                 .color(bar_color),
                         );
                         if !callout_body.is_empty() {
-                            ui.add_space(2.0);
+                            ui.add_space(3.0);
                             if let Some(act) = render_inline_line(
                                 ui,
                                 &callout_body.join(" "),
@@ -406,7 +419,19 @@ pub fn render_reading_view(
                             }
                         }
                     });
-                ui.add_space(6.0);
+                // Paint crisp 3px left accent bar
+                let cr = inner_resp.response.rect;
+                ui.painter().rect_filled(
+                    egui::Rect::from_min_size(cr.min, egui::vec2(3.0, cr.height())),
+                    CornerRadius {
+                        nw: 6,
+                        ne: 0,
+                        sw: 6,
+                        se: 0,
+                    },
+                    bar_color,
+                );
+                ui.add_space(8.0);
                 continue;
             }
         }
@@ -484,28 +509,30 @@ pub fn render_reading_view(
             continue;
         }
 
-        // Headings H1-H6
+        // Headings H1-H6 (exact scale relative to 16px body: 26, 22, 19, 17, 16, 15)
         if let Some(hashes) = count_heading_hashes(trimmed) {
             let text = trimmed[hashes..].trim();
             let size = match hashes {
-                1 => palette.font_size + 12.0,
-                2 => palette.font_size + 7.0,
-                3 => palette.font_size + 4.0,
-                4 => palette.font_size + 2.0,
-                _ => palette.font_size + 1.0,
+                1 => palette.font_size + 10.0,
+                2 => palette.font_size + 6.0,
+                3 => palette.font_size + 3.0,
+                4 => palette.font_size + 1.0,
+                5 => palette.font_size,
+                _ => (palette.font_size - 1.0).max(12.0),
             };
-            ui.add_space(if hashes == 1 { 6.0 } else { 10.0 });
-            ui.label(
-                RichText::new(text)
-                    .strong()
-                    .size(size)
-                    .color(if hashes <= 2 {
-                        palette.text
-                    } else {
-                        palette.accent_bright
-                    }),
-            );
+            ui.add_space(if hashes == 1 { 10.0 } else { 12.0 });
+            let mut rt = RichText::new(text).size(size);
+            if hashes <= 3 || hashes == 6 {
+                rt = rt.strong();
+            }
+            rt = rt.color(if hashes == 6 {
+                palette.muted
+            } else {
+                palette.text
+            });
+            ui.label(rt);
             if hashes <= 2 {
+                ui.add_space(4.0);
                 ui.separator();
             }
             i += 1;
@@ -577,7 +604,7 @@ pub fn render_reading_view(
                     return;
                 }
 
-                // Logseq task keyword
+                // Structured task keyword
                 if let Some((kw, rest_after_kw)) = match_task_keyword(item_rest) {
                     let badge_color = match kw {
                         TaskKeyword::Done => palette.callout_tip,
@@ -801,11 +828,30 @@ fn render_inline_line(
                     if len > 0 && rest.chars().next().is_some_and(|c| c.is_alphabetic()) {
                         flush_plain(ui, &line[plain_start..i]);
                         let tag = &line[i + 1..i + 1 + len];
+                        let pill_bg = Color32::from_rgba_unmultiplied(
+                            palette.accent.r(),
+                            palette.accent.g(),
+                            palette.accent.b(),
+                            38,
+                        );
                         if ui
-                            .button(
-                                RichText::new(format!("#{tag}"))
-                                    .size(font_size - 1.5)
-                                    .color(palette.accent_bright),
+                            .add(
+                                egui::Button::new(
+                                    RichText::new(format!("#{tag}"))
+                                        .size((font_size - 2.5).max(11.5))
+                                        .color(palette.accent_bright),
+                                )
+                                .fill(pill_bg)
+                                .stroke(Stroke::new(
+                                    1.0_f32,
+                                    Color32::from_rgba_unmultiplied(
+                                        palette.accent_bright.r(),
+                                        palette.accent_bright.g(),
+                                        palette.accent_bright.b(),
+                                        64,
+                                    ),
+                                ))
+                                .corner_radius(CornerRadius::same(10)),
                             )
                             .on_hover_text("Filter search by tag")
                             .clicked()
@@ -860,8 +906,8 @@ fn render_gfm_table(ui: &mut Ui, table_md: &str, palette: &ResolvedPalette) {
     }
 
     Frame::new()
-        .fill(palette.bg_secondary)
-        .stroke(Stroke::new(1.0, palette.border))
+        .fill(palette.tab_bar)
+        .stroke(Stroke::new(1.0_f32, palette.border))
         .corner_radius(CornerRadius::same(6))
         .inner_margin(Margin::same(8))
         .show(ui, |ui| {
