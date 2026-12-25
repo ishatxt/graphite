@@ -1,7 +1,12 @@
 use crate::canvas_view::{CanvasAction, CanvasViewState};
 use crate::graph_view::{show_local_graph, GraphCanvasState};
-use crate::markdown_view::{build_markdown_layout_job, render_reading_view, ReadingAction};
-use crate::theme_ui::{hex_to_color32, icon_button, paint_graphite_logo, paint_icon, Icon, ResolvedPalette};
+use crate::markdown_view::{
+    build_markdown_layout_job, render_reading_view, wikilink_at_char_index, ReadingAction,
+};
+use crate::theme_ui::{
+    bold_font, heading_size, hex_to_color32, icon_button, install_system_fonts,
+    paint_graphite_logo, paint_icon, toggle_switch, Icon, ResolvedPalette,
+};
 use chrono::Local;
 use egui::{
     CornerRadius, FontId, Frame, Key, Margin, RichText, ScrollArea, SidePanel, Stroke,
@@ -76,10 +81,12 @@ enum SettingsTab {
 #[derive(Debug, Clone, Copy)]
 enum CommandId {
     QuickSwitcher,
-    CommandPalette,
     ToggleGraph,
     DailyNote,
     NewNote,
+    NewTab,
+    CloseTab,
+    CycleTab,
     NewFolder,
     ToggleMode,
     ToggleLeftSidebar,
@@ -102,9 +109,12 @@ const COMMANDS: &[CommandEntry] = &[
     CommandEntry { id: CommandId::ToggleGraph, label: "Graph View: Toggle Global Graph", shortcut_key: Some("global_graph") },
     CommandEntry { id: CommandId::DailyNote, label: "Daily Notes: Open Today's Note", shortcut_key: Some("daily_note") },
     CommandEntry { id: CommandId::NewNote, label: "File: Create New Note", shortcut_key: Some("new_note") },
+    CommandEntry { id: CommandId::NewTab, label: "Tabs: Open New Tab", shortcut_key: Some("new_tab") },
+    CommandEntry { id: CommandId::CloseTab, label: "Tabs: Close Current Tab", shortcut_key: Some("close_tab") },
+    CommandEntry { id: CommandId::CycleTab, label: "Tabs: Cycle Next Tab", shortcut_key: Some("cycle_tab") },
     CommandEntry { id: CommandId::NewFolder, label: "File: Create New Folder", shortcut_key: None },
-    CommandEntry { id: CommandId::ToggleMode, label: "Editor: Cycle Edit / Split / Read Mode", shortcut_key: Some("toggle_mode") },
-    CommandEntry { id: CommandId::ToggleSplitPane, label: "Editor: Toggle Split Second Note", shortcut_key: None },
+    CommandEntry { id: CommandId::ToggleMode, label: "Editor: Toggle Live Preview / Reading", shortcut_key: Some("toggle_mode") },
+    CommandEntry { id: CommandId::ToggleSplitPane, label: "Editor: Toggle Split Pane", shortcut_key: Some("split_pane") },
     CommandEntry { id: CommandId::CycleTask, label: "Outliner: Cycle TODO -> DOING -> DONE", shortcut_key: None },
     CommandEntry { id: CommandId::ToggleLeftSidebar, label: "View: Toggle Left Sidebar", shortcut_key: Some("toggle_left_sidebar") },
     CommandEntry { id: CommandId::ToggleRightSidebar, label: "View: Toggle Right Sidebar", shortcut_key: None },
@@ -167,7 +177,9 @@ pub struct GraphiteApp {
     modal: ModalKind,
     settings_tab: SettingsTab,
     switcher_query: String,
+    switcher_idx: usize,
     command_query: String,
+    command_idx: usize,
     accent_picker_rgb: [f32; 3],
     workspace_dirty: bool,
     nav_history: Vec<String>,
@@ -175,6 +187,10 @@ pub struct GraphiteApp {
     folders_expanded: bool,
     readable_line_length: bool,
     open_folders: HashSet<String>,
+    editor_cursor_line: Option<usize>,
+    pending_outline_line: Option<usize>,
+    linked_mentions_open: bool,
+    unlinked_mentions_open: bool,
 }
 
 impl GraphiteApp {
@@ -205,6 +221,7 @@ impl GraphiteApp {
             workspace.accent_override.as_deref(),
             workspace.font_size,
         );
+        install_system_fonts(&cc.egui_ctx);
         palette.apply_to_ctx(&cc.egui_ctx);
 
         let accent_c = palette.accent;
@@ -286,7 +303,9 @@ impl GraphiteApp {
             modal: ModalKind::None,
             settings_tab: SettingsTab::Appearance,
             switcher_query: String::new(),
+            switcher_idx: 0,
             command_query: String::new(),
+            command_idx: 0,
             accent_picker_rgb,
             workspace_dirty: false,
             nav_history,
@@ -294,6 +313,10 @@ impl GraphiteApp {
             folders_expanded: true,
             readable_line_length: true,
             open_folders,
+            editor_cursor_line: None,
+            pending_outline_line: None,
+            linked_mentions_open: true,
+            unlinked_mentions_open: true,
         };
 
         app.graph_state.sync_data(&app.graph_data);
@@ -599,22 +622,40 @@ impl GraphiteApp {
     }
 
     fn handle_shortcuts(&mut self, ctx: &egui::Context) {
-        let (ctrl_o, ctrl_p, ctrl_g, ctrl_d, ctrl_n, ctrl_e, ctrl_b, ctrl_comma, ctrl_shift_f, esc) =
-            ctx.input(|i| {
-                let cmd = i.modifiers.command || i.modifiers.ctrl;
-                (
-                    cmd && !i.modifiers.shift && i.key_pressed(Key::O),
-                    cmd && !i.modifiers.shift && i.key_pressed(Key::P),
-                    cmd && !i.modifiers.shift && i.key_pressed(Key::G),
-                    cmd && !i.modifiers.shift && i.key_pressed(Key::D),
-                    cmd && !i.modifiers.shift && i.key_pressed(Key::N),
-                    cmd && !i.modifiers.shift && i.key_pressed(Key::E),
-                    cmd && !i.modifiers.shift && i.key_pressed(Key::B),
-                    cmd && i.key_pressed(Key::Comma),
-                    cmd && i.modifiers.shift && i.key_pressed(Key::F),
-                    i.key_pressed(Key::Escape),
-                )
-            });
+        let (
+            ctrl_o,
+            ctrl_p,
+            ctrl_g,
+            ctrl_d,
+            ctrl_n,
+            ctrl_t,
+            ctrl_w,
+            ctrl_tab,
+            ctrl_backslash,
+            ctrl_e,
+            ctrl_b,
+            ctrl_comma,
+            ctrl_shift_f,
+            esc,
+        ) = ctx.input(|i| {
+            let cmd = i.modifiers.command || i.modifiers.ctrl;
+            (
+                cmd && !i.modifiers.shift && i.key_pressed(Key::O),
+                cmd && !i.modifiers.shift && i.key_pressed(Key::P),
+                cmd && !i.modifiers.shift && i.key_pressed(Key::G),
+                cmd && !i.modifiers.shift && i.key_pressed(Key::D),
+                cmd && !i.modifiers.shift && i.key_pressed(Key::N),
+                cmd && !i.modifiers.shift && i.key_pressed(Key::T),
+                cmd && !i.modifiers.shift && i.key_pressed(Key::W),
+                cmd && i.key_pressed(Key::Tab),
+                cmd && i.key_pressed(Key::Backslash),
+                cmd && !i.modifiers.shift && i.key_pressed(Key::E),
+                cmd && !i.modifiers.shift && i.key_pressed(Key::B),
+                cmd && i.key_pressed(Key::Comma),
+                cmd && i.modifiers.shift && i.key_pressed(Key::F),
+                i.key_pressed(Key::Escape),
+            )
+        });
 
         if esc {
             if self.modal != ModalKind::None {
@@ -629,7 +670,9 @@ impl GraphiteApp {
             self.execute_command(CommandId::QuickSwitcher, ctx);
         }
         if ctrl_p {
-            self.execute_command(CommandId::CommandPalette, ctx);
+            self.modal = ModalKind::CommandPalette;
+            self.command_query.clear();
+            self.command_idx = 0;
         }
         if ctrl_g {
             self.execute_command(CommandId::ToggleGraph, ctx);
@@ -639,6 +682,18 @@ impl GraphiteApp {
         }
         if ctrl_n {
             self.execute_command(CommandId::NewNote, ctx);
+        }
+        if ctrl_t {
+            self.execute_command(CommandId::NewTab, ctx);
+        }
+        if ctrl_w {
+            self.execute_command(CommandId::CloseTab, ctx);
+        }
+        if ctrl_tab {
+            self.execute_command(CommandId::CycleTab, ctx);
+        }
+        if ctrl_backslash {
+            self.execute_command(CommandId::ToggleSplitPane, ctx);
         }
         if ctrl_e {
             self.execute_command(CommandId::ToggleMode, ctx);
@@ -661,10 +716,7 @@ impl GraphiteApp {
             CommandId::QuickSwitcher => {
                 self.modal = ModalKind::QuickSwitcher;
                 self.switcher_query.clear();
-            }
-            CommandId::CommandPalette => {
-                self.modal = ModalKind::CommandPalette;
-                self.command_query.clear();
+                self.switcher_idx = 0;
             }
             CommandId::ToggleGraph => {
                 self.show_graph_view = !self.show_graph_view;
@@ -676,6 +728,45 @@ impl GraphiteApp {
                 self.creating_note = true;
                 self.new_note_name.clear();
             }
+            CommandId::NewTab => {
+                let mut idx = 1;
+                let mut rel = "Untitled.md".to_string();
+                while self.vault_root.join(&rel).exists() {
+                    idx += 1;
+                    rel = format!("Untitled {idx}.md");
+                }
+                let content = format!("# {}\n\n", note_stem(&rel));
+                if create_note(&self.vault_root, &rel, &content).is_ok() {
+                    let _ = self.db.upsert_note(&rel, &content, now_secs());
+                    self.refresh_index_cache();
+                    self.open_note(&rel);
+                    self.set_status(format!("Created {rel}"));
+                }
+            }
+            CommandId::CloseTab => {
+                if let Some(active) = self.workspace.active_tab.clone() {
+                    self.flush_dirty_buffers(true);
+                    self.workspace.open_tabs.retain(|x| x != &active);
+                    self.workspace.active_tab = self.workspace.open_tabs.first().cloned();
+                    if let Some(ref next) = self.workspace.active_tab {
+                        self.title_edit_buf = note_stem(next).to_string();
+                    }
+                    self.workspace_dirty = true;
+                }
+            }
+            CommandId::CycleTab => {
+                if self.workspace.open_tabs.len() > 1 {
+                    let cur = self
+                        .workspace
+                        .active_tab
+                        .as_deref()
+                        .and_then(|a| self.workspace.open_tabs.iter().position(|t| t == a))
+                        .unwrap_or(0);
+                    let next = (cur + 1) % self.workspace.open_tabs.len();
+                    let path = self.workspace.open_tabs[next].clone();
+                    self.open_note(&path);
+                }
+            }
             CommandId::NewFolder => {
                 self.workspace.left_sidebar_open = true;
                 self.left_tab = LeftTab::Files;
@@ -684,8 +775,8 @@ impl GraphiteApp {
             }
             CommandId::ToggleMode => {
                 self.editor_mode = match self.editor_mode {
-                    EditorMode::Edit => EditorMode::Split,
-                    EditorMode::Split => EditorMode::Read,
+                    EditorMode::Edit => EditorMode::Read,
+                    EditorMode::Split => EditorMode::Edit,
                     EditorMode::Read => EditorMode::Edit,
                 };
             }
@@ -824,12 +915,13 @@ impl GraphiteApp {
             .frame(
                 Frame::new()
                     .fill(self.palette.ribbon)
-                    .inner_margin(Margin::symmetric(6, 10)),
+                    .inner_margin(Margin::symmetric(6, 8)),
             )
             .show(ctx, |ui| {
                 let panel_rect = ui.max_rect();
                 ui.vertical_centered(|ui| {
-                    ui.spacing_mut().item_spacing.y = 6.0;
+                    ui.spacing_mut().item_spacing.y = 4.0;
+                    // 1. Quick Switcher (Ctrl+O)
                     if icon_button(
                         ui,
                         Icon::QuickSwitcher,
@@ -843,6 +935,7 @@ impl GraphiteApp {
                     {
                         self.execute_command(CommandId::QuickSwitcher, ctx);
                     }
+                    // 2. Global Graph View (Ctrl+G)
                     if icon_button(
                         ui,
                         Icon::GraphView,
@@ -856,6 +949,7 @@ impl GraphiteApp {
                     {
                         self.execute_command(CommandId::ToggleGraph, ctx);
                     }
+                    // 3. New Canvas
                     let canvas_active = self
                         .workspace
                         .active_tab
@@ -885,39 +979,28 @@ impl GraphiteApp {
                             self.open_note("Board 1.canvas");
                         }
                     }
+                    // 4. Open Today's Daily Note (Ctrl+D)
                     if icon_button(
                         ui,
                         Icon::DailyNote,
                         32.0,
                         17.0,
                         false,
-                        "Daily Note (Ctrl+D)",
+                        "Open Today's Daily Note (Ctrl+D)",
                         &self.palette,
                     )
                     .clicked()
                     {
                         self.execute_command(CommandId::DailyNote, ctx);
                     }
-                    if icon_button(
-                        ui,
-                        Icon::CommandPalette,
-                        32.0,
-                        17.0,
-                        self.modal == ModalKind::CommandPalette,
-                        "Command Palette (Ctrl+P)",
-                        &self.palette,
-                    )
-                    .clicked()
-                    {
-                        self.execute_command(CommandId::CommandPalette, ctx);
-                    }
+                    // 5. Insert Template
                     if icon_button(
                         ui,
                         Icon::Sparkle,
                         32.0,
                         16.0,
                         false,
-                        "Insert Daily Template",
+                        "Insert Template",
                         &self.palette,
                     )
                     .clicked()
@@ -937,6 +1020,22 @@ impl GraphiteApp {
                             }
                         }
                     }
+                    // 6. Command Palette (Ctrl+P)
+                    if icon_button(
+                        ui,
+                        Icon::CommandPalette,
+                        32.0,
+                        17.0,
+                        self.modal == ModalKind::CommandPalette,
+                        "Command Palette (Ctrl+P)",
+                        &self.palette,
+                    )
+                    .clicked()
+                    {
+                        self.modal = ModalKind::CommandPalette;
+                        self.command_query.clear();
+                        self.command_idx = 0;
+                    }
                     let plugin_actions = self.plugins.enabled_ribbon_actions();
                     for act in plugin_actions {
                         if ribbon_btn(ui, &act.glyph, &act.tooltip, false, &self.palette) {
@@ -944,8 +1043,9 @@ impl GraphiteApp {
                         }
                     }
 
+                    // Bottom-pinned stack: Vault Switcher (GraphiteLogo) + Settings
                     ui.with_layout(egui::Layout::bottom_up(egui::Align::Center), |ui| {
-                        ui.spacing_mut().item_spacing.y = 6.0;
+                        ui.spacing_mut().item_spacing.y = 4.0;
                         if icon_button(
                             ui,
                             Icon::Settings,
@@ -977,8 +1077,8 @@ impl GraphiteApp {
                 // Crisp 1px right hairline edge
                 ui.painter().line_segment(
                     [
-                        egui::pos2(panel_rect.right() + 5.5, panel_rect.top() - 10.0),
-                        egui::pos2(panel_rect.right() + 5.5, panel_rect.bottom() + 10.0),
+                        egui::pos2(panel_rect.right() + 5.5, panel_rect.top() - 8.0),
+                        egui::pos2(panel_rect.right() + 5.5, panel_rect.bottom() + 8.0),
                     ],
                     Stroke::new(1.0_f32, self.palette.border),
                 );
@@ -997,26 +1097,27 @@ impl GraphiteApp {
             .show(ctx, |ui| {
                 let outer = ui.max_rect();
 
-                // Top 34px centered icon-only tab row
+                // Top 36px centered icon-only tab strip
                 Frame::new()
                     .fill(self.palette.bg_secondary)
-                    .inner_margin(Margin::symmetric(8, 3))
+                    .inner_margin(Margin::symmetric(8, 4))
                     .show(ui, |ui| {
                         ui.set_min_height(28.0);
                         ui.horizontal(|ui| {
-                            let group_w = 28.0 * 3.0 + 6.0 * 2.0;
+                            let group_w = 28.0 * 3.0 + 4.0 * 2.0;
                             let pad = ((ui.available_width() - group_w) * 0.5).max(0.0);
                             ui.add_space(pad);
+                            ui.spacing_mut().item_spacing.x = 4.0;
                             for (tab, icon, tip) in [
-                                (LeftTab::Files, Icon::FileExplorer, "Files"),
-                                (LeftTab::Search, Icon::Search, "Search (Ctrl+Shift+F)"),
+                                (LeftTab::Files, Icon::FileExplorer, "File Explorer"),
+                                (LeftTab::Search, Icon::Search, "Global Search (Ctrl+Shift+F)"),
                                 (LeftTab::Bookmarks, Icon::Bookmarks, "Bookmarks"),
                             ] {
                                 if icon_button(
                                     ui,
                                     icon,
                                     28.0,
-                                    15.0,
+                                    16.0,
                                     self.left_tab == tab,
                                     tip,
                                     &self.palette,
@@ -1034,8 +1135,8 @@ impl GraphiteApp {
                     Stroke::new(1.0_f32, self.palette.border),
                 );
 
-                // Reserve 30px at bottom for vault switcher footer bar
-                let body_h = (ui.available_height() - 31.0).max(100.0);
+                // Reserve 32px at bottom for vault switcher footer bar
+                let body_h = (ui.available_height() - 33.0).max(100.0);
                 Frame::new()
                     .fill(self.palette.bg_secondary)
                     .inner_margin(Margin::symmetric(8, 8))
@@ -1049,7 +1150,7 @@ impl GraphiteApp {
                         });
                     });
 
-                // Bottom 30px vault footer with 1px top hairline
+                // Bottom 32px vault switcher bar with 1px top hairline
                 let foot_div = ui.available_rect_before_wrap();
                 ui.painter().line_segment(
                     [egui::pos2(outer.left(), foot_div.top()), egui::pos2(outer.right(), foot_div.top())],
@@ -1057,34 +1158,34 @@ impl GraphiteApp {
                 );
                 Frame::new()
                     .fill(self.palette.bg_secondary)
-                    .inner_margin(Margin::symmetric(10, 4))
+                    .inner_margin(Margin::symmetric(8, 4))
                     .show(ui, |ui| {
-                        ui.set_min_height(22.0);
+                        ui.set_min_height(24.0);
                         let vname = self.vault_name();
                         let (row_r, resp) = ui.allocate_exact_size(
-                            egui::vec2(ui.available_width(), 22.0),
+                            egui::vec2(ui.available_width(), 24.0),
                             egui::Sense::click(),
                         );
                         if resp.hovered() {
-                            ui.painter().rect_filled(row_r, CornerRadius::same(4), self.palette.elevated);
+                            ui.painter().rect_filled(row_r, CornerRadius::same(6), self.palette.elevated);
                         }
                         let logo_r = egui::Rect::from_center_size(
-                            egui::pos2(row_r.left() + 10.0, row_r.center().y),
+                            egui::pos2(row_r.left() + 12.0, row_r.center().y),
                             egui::vec2(14.0, 14.0),
                         );
                         paint_graphite_logo(ui.painter(), logo_r, &self.palette, resp.hovered());
                         ui.painter().text(
-                            egui::pos2(row_r.left() + 24.0, row_r.center().y),
+                            egui::pos2(row_r.left() + 26.0, row_r.center().y),
                             egui::Align2::LEFT_CENTER,
                             vname,
-                            FontId::proportional(12.0),
+                            FontId::proportional(13.0),
                             if resp.hovered() {
                                 self.palette.text
                             } else {
                                 self.palette.text_secondary
                             },
                         );
-                        if resp.on_hover_text("Click to open another vault folder").clicked() {
+                        if resp.on_hover_text("Click to switch vault folder").clicked() {
                             self.execute_command(CommandId::OpenVault, ctx);
                         }
                     });
@@ -1099,23 +1200,24 @@ impl GraphiteApp {
     }
 
     fn show_file_explorer(&mut self, ui: &mut Ui) {
-        // Clean icon action toolbar: New Note, New Folder, New Canvas, Sort Order, Collapse All
+        // Compact 28px action bar: New Note, New Folder, New Canvas, Sort, Collapse All
         ui.horizontal(|ui| {
-            let group_w = 24.0 * 5.0 + 4.0 * 4.0;
+            ui.set_min_height(28.0);
+            let group_w = 26.0 * 5.0 + 4.0 * 4.0;
             let pad = ((ui.available_width() - group_w) * 0.5).max(0.0);
             ui.add_space(pad);
             ui.spacing_mut().item_spacing.x = 4.0;
-            if icon_button(ui, Icon::NewNote, 24.0, 14.0, self.creating_note, "New Note (Ctrl+N)", &self.palette).clicked() {
+            if icon_button(ui, Icon::NewNote, 26.0, 15.0, self.creating_note, "New Note (Ctrl+N)", &self.palette).clicked() {
                 self.creating_note = !self.creating_note;
                 self.creating_folder = false;
                 self.new_note_name.clear();
             }
-            if icon_button(ui, Icon::NewFolder, 24.0, 14.0, self.creating_folder, "New Folder", &self.palette).clicked() {
+            if icon_button(ui, Icon::NewFolder, 26.0, 15.0, self.creating_folder, "New Folder", &self.palette).clicked() {
                 self.creating_folder = !self.creating_folder;
                 self.creating_note = false;
                 self.new_folder_name.clear();
             }
-            if icon_button(ui, Icon::Canvas, 24.0, 13.5, false, "New Canvas Board", &self.palette).clicked() {
+            if icon_button(ui, Icon::Canvas, 26.0, 14.5, false, "New Canvas Board", &self.palette).clicked() {
                 let mut idx = self.canvas_files.len() + 1;
                 let mut rel = format!("Board {idx}.canvas");
                 while self.vault_root.join(&rel).exists() {
@@ -1132,7 +1234,7 @@ impl GraphiteApp {
                 SortMode::Alpha => "Sort: A–Z (click for Modified)",
                 SortMode::Modified => "Sort: Modified (click for A–Z)",
             };
-            if icon_button(ui, Icon::Sort, 24.0, 14.0, self.sort_mode == SortMode::Modified, sort_tip, &self.palette).clicked() {
+            if icon_button(ui, Icon::Sort, 26.0, 15.0, self.sort_mode == SortMode::Modified, sort_tip, &self.palette).clicked() {
                 self.sort_mode = match self.sort_mode {
                     SortMode::Alpha => SortMode::Modified,
                     SortMode::Modified => SortMode::Alpha,
@@ -1148,7 +1250,7 @@ impl GraphiteApp {
             } else {
                 "Expand all folders"
             };
-            if icon_button(ui, col_icon, 24.0, 14.0, false, col_tip, &self.palette).clicked() {
+            if icon_button(ui, col_icon, 26.0, 15.0, false, col_tip, &self.palette).clicked() {
                 self.folders_expanded = !self.folders_expanded;
                 if self.folders_expanded {
                     self.open_folders = self.folders.iter().cloned().collect();
@@ -1164,7 +1266,7 @@ impl GraphiteApp {
                 let resp = ui.add(
                     TextEdit::singleline(&mut self.new_note_name)
                         .hint_text("Folder/Note name")
-                        .desired_width(145.0),
+                        .desired_width((ui.available_width() - 48.0).max(100.0)),
                 );
                 if (resp.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter)))
                     || ui.small_button("Add").clicked()
@@ -1199,7 +1301,7 @@ impl GraphiteApp {
                 let resp = ui.add(
                     TextEdit::singleline(&mut self.new_folder_name)
                         .hint_text("Folder name")
-                        .desired_width(145.0),
+                        .desired_width((ui.available_width() - 48.0).max(100.0)),
                 );
                 if (resp.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter)))
                     || ui.small_button("Add").clicked()
@@ -1227,13 +1329,40 @@ impl GraphiteApp {
         }
 
         let mut pending_open: Option<String> = None;
+        let mut pending_open_split: Option<String> = None;
         let mut pending_delete: Option<String> = None;
         let mut pending_export: Option<String> = None;
         let mut pending_move: Option<(String, String)> = None;
         let mut pending_rename_commit: Option<(String, String)> = None;
+        let mut pending_new_in_folder: Option<String> = None;
+        let mut pending_bookmark: Option<String> = None;
         let all_folders = self.folders.clone();
 
         ScrollArea::vertical().id_salt("file_tree_scroll").show(ui, |ui| {
+            // Recursive folder tree supporting arbitrary nesting depth
+            let top_folders: Vec<String> = all_folders
+                .iter()
+                .filter(|f| !f.contains('/'))
+                .cloned()
+                .collect();
+            for folder in &top_folders {
+                self.render_folder_node(
+                    ui,
+                    folder,
+                    0,
+                    &all_folders,
+                    &notes_sorted,
+                    &mut pending_open,
+                    &mut pending_open_split,
+                    &mut pending_delete,
+                    &mut pending_export,
+                    &mut pending_move,
+                    &mut pending_rename_commit,
+                    &mut pending_new_in_folder,
+                    &mut pending_bookmark,
+                );
+            }
+
             // Root-level notes
             for n in notes_sorted.iter().filter(|n| !n.path.contains('/')) {
                 self.render_note_row(
@@ -1241,84 +1370,13 @@ impl GraphiteApp {
                     n,
                     &all_folders,
                     &mut pending_open,
+                    &mut pending_open_split,
                     &mut pending_delete,
                     &mut pending_export,
                     &mut pending_move,
                     &mut pending_rename_commit,
+                    &mut pending_bookmark,
                 );
-            }
-
-            // Folder sections with crisp chevrons and vertical 1px indent guide lines
-            for folder in &all_folders {
-                let prefix = format!("{folder}/");
-                let children: Vec<&NoteMeta> = notes_sorted
-                    .iter()
-                    .filter(|n| n.path.starts_with(&prefix) && !n.path[prefix.len()..].contains('/'))
-                    .collect();
-                let is_open = self.open_folders.contains(folder);
-                let (hdr_rect, hdr_resp) = ui.allocate_exact_size(
-                    egui::vec2(ui.available_width(), 24.0),
-                    egui::Sense::click(),
-                );
-                if hdr_resp.hovered() {
-                    ui.painter().rect_filled(hdr_rect, CornerRadius::same(4), self.palette.elevated);
-                }
-                let chev_rect = egui::Rect::from_center_size(
-                    egui::pos2(hdr_rect.left() + 9.0, hdr_rect.center().y),
-                    egui::vec2(10.0, 10.0),
-                );
-                paint_icon(
-                    ui.painter(),
-                    chev_rect,
-                    if is_open { Icon::ChevronDown } else { Icon::ChevronRight },
-                    self.palette.faint,
-                    1.4,
-                );
-                ui.painter().text(
-                    egui::pos2(hdr_rect.left() + 20.0, hdr_rect.center().y),
-                    egui::Align2::LEFT_CENTER,
-                    folder,
-                    FontId::proportional(13.0),
-                    if hdr_resp.hovered() {
-                        self.palette.text
-                    } else {
-                        self.palette.text_secondary
-                    },
-                );
-                if hdr_resp.clicked() {
-                    if is_open {
-                        self.open_folders.remove(folder);
-                    } else {
-                        self.open_folders.insert(folder.clone());
-                    }
-                }
-                if is_open {
-                    let start_y = hdr_rect.bottom();
-                    let guide_x = hdr_rect.left() + 9.0;
-                    let body_resp = ui.horizontal(|ui| {
-                        ui.add_space(16.0);
-                        ui.vertical(|ui| {
-                            ui.set_width(ui.available_width());
-                            for n in children {
-                                self.render_note_row(
-                                    ui,
-                                    n,
-                                    &all_folders,
-                                    &mut pending_open,
-                                    &mut pending_delete,
-                                    &mut pending_export,
-                                    &mut pending_move,
-                                    &mut pending_rename_commit,
-                                );
-                            }
-                        });
-                    });
-                    let end_y = body_resp.response.rect.bottom();
-                    ui.painter().line_segment(
-                        [egui::pos2(guide_x, start_y), egui::pos2(guide_x, end_y)],
-                        Stroke::new(1.0_f32, self.palette.border),
-                    );
-                }
             }
 
             if !self.canvas_files.is_empty() {
@@ -1326,8 +1384,8 @@ impl GraphiteApp {
                 let boards = self.canvas_files.clone();
                 ui.label(
                     RichText::new("CANVAS")
-                        .size(10.5)
-                        .strong()
+                        .size(11.0)
+                        .font(bold_font(11.0))
                         .color(self.palette.faint),
                 );
                 for board in boards {
@@ -1344,7 +1402,7 @@ impl GraphiteApp {
                     if is_active {
                         ui.painter().rect_filled(row_r, CornerRadius::same(4), self.palette.active_item);
                         ui.painter().rect_filled(
-                            egui::Rect::from_min_size(row_r.min + egui::vec2(0.0, 4.0), egui::vec2(2.5, row_r.height() - 8.0)),
+                            egui::Rect::from_min_size(row_r.min + egui::vec2(0.0, 4.0), egui::vec2(2.0, row_r.height() - 8.0)),
                             CornerRadius::same(2),
                             self.palette.accent_bright,
                         );
@@ -1353,7 +1411,7 @@ impl GraphiteApp {
                     }
                     let icon_r = egui::Rect::from_center_size(
                         egui::pos2(row_r.left() + 12.0, row_r.center().y),
-                        egui::vec2(12.0, 12.0),
+                        egui::vec2(13.0, 13.0),
                     );
                     paint_icon(
                         ui.painter(),
@@ -1363,11 +1421,11 @@ impl GraphiteApp {
                         1.3,
                     );
                     ui.painter().text(
-                        egui::pos2(row_r.left() + 24.0, row_r.center().y),
+                        egui::pos2(row_r.left() + 26.0, row_r.center().y),
                         egui::Align2::LEFT_CENTER,
                         label,
                         FontId::proportional(13.0),
-                        if is_active { self.palette.accent_bright } else { self.palette.text_secondary },
+                        if is_active { self.palette.text } else { self.palette.text_secondary },
                     );
                     if resp.clicked() {
                         pending_open = Some(board);
@@ -1376,11 +1434,26 @@ impl GraphiteApp {
             }
         });
 
+        if let Some(folder) = pending_new_in_folder {
+            self.creating_note = true;
+            self.creating_folder = false;
+            self.new_note_name = format!("{folder}/");
+            self.open_folders.insert(folder);
+        }
         if let Some((old_p, new_name)) = pending_rename_commit {
             self.commit_rename(&old_p, &new_name);
         }
         if let Some(p) = pending_open {
             self.open_note(&p);
+        }
+        if let Some(p) = pending_open_split {
+            self.load_buffer(&p);
+            self.workspace.split_tab = Some(p);
+            self.workspace_dirty = true;
+        }
+        if let Some(p) = pending_bookmark {
+            let _ = self.db.toggle_bookmark(&p);
+            self.refresh_index_cache();
         }
         if let Some((p, folder)) = pending_move {
             if let Ok(report) = move_note(&self.vault_root, &p, &folder) {
@@ -1390,7 +1463,14 @@ impl GraphiteApp {
                 }
                 if self.workspace.active_tab.as_deref() == Some(p.as_str()) {
                     self.workspace.active_tab = Some(report.new_rel_path.clone());
+                    self.title_edit_buf = note_stem(&report.new_rel_path).to_string();
                 }
+                for tab in &mut self.workspace.open_tabs {
+                    if *tab == p {
+                        *tab = report.new_rel_path.clone();
+                    }
+                }
+                self.workspace_dirty = true;
                 self.refresh_index_cache();
                 self.set_status(format!("Moved to {}", report.new_rel_path));
             }
@@ -1411,10 +1491,163 @@ impl GraphiteApp {
                 self.workspace.open_tabs.retain(|t| t != &p);
                 if self.workspace.active_tab.as_deref() == Some(p.as_str()) {
                     self.workspace.active_tab = self.workspace.open_tabs.first().cloned();
+                    self.title_edit_buf = self
+                        .workspace
+                        .active_tab
+                        .as_deref()
+                        .map(|next| note_stem(next).to_string())
+                        .unwrap_or_default();
                 }
+                self.workspace_dirty = true;
                 self.refresh_index_cache();
                 self.set_status(format!("Deleted {p}"));
             }
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn render_folder_node(
+        &mut self,
+        ui: &mut Ui,
+        folder: &str,
+        depth: usize,
+        all_folders: &[String],
+        notes_sorted: &[NoteMeta],
+        pending_open: &mut Option<String>,
+        pending_open_split: &mut Option<String>,
+        pending_delete: &mut Option<String>,
+        pending_export: &mut Option<String>,
+        pending_move: &mut Option<(String, String)>,
+        pending_rename_commit: &mut Option<(String, String)>,
+        pending_new_in_folder: &mut Option<String>,
+        pending_bookmark: &mut Option<String>,
+    ) {
+        let prefix = format!("{folder}/");
+        let display_name = folder.rsplit('/').next().unwrap_or(folder);
+        let is_open = self.open_folders.contains(folder);
+
+        let (hdr_rect, hdr_resp) = ui.allocate_exact_size(
+            egui::vec2(ui.available_width(), 24.0),
+            egui::Sense::click(),
+        );
+        if hdr_resp.hovered() {
+            ui.painter()
+                .rect_filled(hdr_rect, CornerRadius::same(4), self.palette.elevated);
+        }
+        let chev_rect = egui::Rect::from_center_size(
+            egui::pos2(hdr_rect.left() + 8.0, hdr_rect.center().y),
+            egui::vec2(10.0, 10.0),
+        );
+        paint_icon(
+            ui.painter(),
+            chev_rect,
+            if is_open {
+                Icon::ChevronDown
+            } else {
+                Icon::ChevronRight
+            },
+            self.palette.faint,
+            1.4,
+        );
+        let folder_icon_r = egui::Rect::from_center_size(
+            egui::pos2(hdr_rect.left() + 21.0, hdr_rect.center().y),
+            egui::vec2(13.0, 13.0),
+        );
+        paint_icon(
+            ui.painter(),
+            folder_icon_r,
+            Icon::FileExplorer,
+            self.palette.muted,
+            1.3,
+        );
+        ui.painter().text(
+            egui::pos2(hdr_rect.left() + 33.0, hdr_rect.center().y),
+            egui::Align2::LEFT_CENTER,
+            display_name,
+            FontId::proportional(13.0),
+            if hdr_resp.hovered() {
+                self.palette.text
+            } else {
+                self.palette.text_secondary
+            },
+        );
+        if hdr_resp.clicked() {
+            if is_open {
+                self.open_folders.remove(folder);
+            } else {
+                self.open_folders.insert(folder.to_string());
+            }
+        }
+        hdr_resp.context_menu(|ui| {
+            if ui.button("New Note in Folder").clicked() {
+                *pending_new_in_folder = Some(folder.to_string());
+                ui.close_menu();
+            }
+            if ui.button(if is_open { "Collapse Folder" } else { "Expand Folder" }).clicked() {
+                if is_open {
+                    self.open_folders.remove(folder);
+                } else {
+                    self.open_folders.insert(folder.to_string());
+                }
+                ui.close_menu();
+            }
+        });
+
+        if is_open && depth < 12 {
+            let start_y = hdr_rect.bottom();
+            let guide_x = hdr_rect.left() + 8.0;
+            let child_folders: Vec<String> = all_folders
+                .iter()
+                .filter(|f| f.starts_with(&prefix) && !f[prefix.len()..].contains('/'))
+                .cloned()
+                .collect();
+            let child_notes: Vec<&NoteMeta> = notes_sorted
+                .iter()
+                .filter(|n| n.path.starts_with(&prefix) && !n.path[prefix.len()..].contains('/'))
+                .collect();
+
+            let body_resp = ui.horizontal(|ui| {
+                ui.add_space(16.0);
+                ui.vertical(|ui| {
+                    ui.set_width(ui.available_width());
+                    for sub in &child_folders {
+                        self.render_folder_node(
+                            ui,
+                            sub,
+                            depth + 1,
+                            all_folders,
+                            notes_sorted,
+                            pending_open,
+                            pending_open_split,
+                            pending_delete,
+                            pending_export,
+                            pending_move,
+                            pending_rename_commit,
+                            pending_new_in_folder,
+                            pending_bookmark,
+                        );
+                    }
+                    for n in child_notes {
+                        self.render_note_row(
+                            ui,
+                            n,
+                            all_folders,
+                            pending_open,
+                            pending_open_split,
+                            pending_delete,
+                            pending_export,
+                            pending_move,
+                            pending_rename_commit,
+                            pending_bookmark,
+                        );
+                    }
+                });
+            });
+            let end_y = body_resp.response.rect.bottom();
+            ui.painter().line_segment(
+                [egui::pos2(guide_x, start_y), egui::pos2(guide_x, end_y)],
+                Stroke::new(1.0_f32, self.palette.border),
+            );
         }
     }
 
@@ -1425,10 +1658,12 @@ impl GraphiteApp {
         note: &NoteMeta,
         all_folders: &[String],
         pending_open: &mut Option<String>,
+        pending_open_split: &mut Option<String>,
         pending_delete: &mut Option<String>,
         pending_export: &mut Option<String>,
         pending_move: &mut Option<(String, String)>,
         pending_rename_commit: &mut Option<(String, String)>,
+        pending_bookmark: &mut Option<String>,
     ) {
         if self.renaming_path.as_deref() == Some(note.path.as_str()) {
             let resp = ui.add(
@@ -1447,22 +1682,42 @@ impl GraphiteApp {
             egui::Sense::click(),
         );
         if is_active {
-            ui.painter().rect_filled(row_rect, CornerRadius::same(4), self.palette.active_item);
+            ui.painter()
+                .rect_filled(row_rect, CornerRadius::same(4), self.palette.active_item);
             ui.painter().rect_filled(
-                egui::Rect::from_min_size(row_rect.min + egui::vec2(0.0, 4.0), egui::vec2(2.5, row_rect.height() - 8.0)),
+                egui::Rect::from_min_size(
+                    row_rect.min + egui::vec2(0.0, 4.0),
+                    egui::vec2(2.0, row_rect.height() - 8.0),
+                ),
                 CornerRadius::same(2),
                 self.palette.accent_bright,
             );
         } else if resp.hovered() {
-            ui.painter().rect_filled(row_rect, CornerRadius::same(4), self.palette.elevated);
+            ui.painter()
+                .rect_filled(row_rect, CornerRadius::same(4), self.palette.elevated);
         }
+        let icon_r = egui::Rect::from_center_size(
+            egui::pos2(row_rect.left() + 12.0, row_rect.center().y),
+            egui::vec2(12.5, 12.5),
+        );
+        paint_icon(
+            ui.painter(),
+            icon_r,
+            Icon::FileText,
+            if is_active {
+                self.palette.accent_bright
+            } else {
+                self.palette.faint
+            },
+            1.25,
+        );
         ui.painter().text(
-            row_rect.left_center() + egui::vec2(10.0, 0.0),
+            egui::pos2(row_rect.left() + 24.0, row_rect.center().y),
             egui::Align2::LEFT_CENTER,
             &note.title,
             FontId::proportional(13.0),
             if is_active {
-                self.palette.accent_bright
+                self.palette.text
             } else if resp.hovered() {
                 self.palette.text
             } else {
@@ -1472,7 +1727,17 @@ impl GraphiteApp {
         if resp.clicked() {
             *pending_open = Some(note.path.clone());
         }
+        let is_starred = self.bookmarks.contains(&note.path);
         resp.context_menu(|ui| {
+            if ui.button("Open in New Tab").clicked() {
+                *pending_open = Some(note.path.clone());
+                ui.close_menu();
+            }
+            if ui.button("Open to the Right").clicked() {
+                *pending_open_split = Some(note.path.clone());
+                ui.close_menu();
+            }
+            ui.separator();
             if ui.button("Rename").clicked() {
                 self.renaming_path = Some(note.path.clone());
                 self.rename_buf = note.title.clone();
@@ -1490,11 +1755,19 @@ impl GraphiteApp {
                     }
                 }
             });
+            if ui.button(if is_starred { "Remove Bookmark" } else { "Bookmark" }).clicked() {
+                *pending_bookmark = Some(note.path.clone());
+                ui.close_menu();
+            }
             if ui.button("Export Note…").clicked() {
                 *pending_export = Some(note.path.clone());
                 ui.close_menu();
             }
-            if ui.button(RichText::new("Delete").color(self.palette.danger)).clicked() {
+            ui.separator();
+            if ui
+                .button(RichText::new("Delete").color(self.palette.danger))
+                .clicked()
+            {
                 *pending_delete = Some(note.path.clone());
                 ui.close_menu();
             }
@@ -1506,7 +1779,7 @@ impl GraphiteApp {
         changed |= ui
             .add(
                 TextEdit::singleline(&mut self.search_query)
-                    .hint_text("SQLite FTS5 search…")
+                    .hint_text("Search vault (FTS5)…")
                     .desired_width(ui.available_width()),
             )
             .changed();
@@ -1529,36 +1802,66 @@ impl GraphiteApp {
         if changed {
             self.run_search();
         }
-        ui.separator();
+        ui.add_space(4.0);
+        let div = ui.available_rect_before_wrap();
+        ui.painter().line_segment(
+            [egui::pos2(div.left(), div.top()), egui::pos2(div.right(), div.top())],
+            Stroke::new(1.0_f32, self.palette.border),
+        );
+        ui.add_space(4.0);
 
-        let hits = self.search_hits.clone();
+        // Group search hits by file path
+        let mut grouped: BTreeMap<String, (String, Vec<String>)> = BTreeMap::new();
+        for hit in &self.search_hits {
+            grouped
+                .entry(hit.path.clone())
+                .or_insert_with(|| (hit.title.clone(), Vec::new()))
+                .1
+                .push(hit.snippet.clone());
+        }
+
         let mut open_hit: Option<String> = None;
         ScrollArea::vertical().id_salt("search_scroll").show(ui, |ui| {
             ui.label(
-                RichText::new(format!("{} matches", hits.len()))
-                    .small()
+                RichText::new(format!("{} files matched", grouped.len()))
+                    .size(12.0)
                     .color(self.palette.faint),
             );
-            for hit in hits {
-                Frame::new()
-                    .fill(self.palette.bg_primary)
-                    .stroke(Stroke::new(1.0, self.palette.border))
-                    .corner_radius(CornerRadius::same(5))
-                    .inner_margin(Margin::same(8))
-                    .show(ui, |ui| {
-                        ui.set_width(ui.available_width());
+            ui.add_space(4.0);
+            for (path, (title, snippets)) in grouped {
+                let header_text = format!("{title}  ({})", snippets.len());
+                egui::CollapsingHeader::new(
+                    RichText::new(header_text)
+                        .font(bold_font(13.0))
+                        .color(self.palette.text),
+                )
+                .id_salt(format!("search_grp_{path}"))
+                .default_open(true)
+                .show(ui, |ui| {
+                    for (s_idx, snippet) in snippets.into_iter().enumerate() {
+                        let card_resp = Frame::new()
+                            .fill(self.palette.bg_primary)
+                            .stroke(Stroke::new(1.0, self.palette.border))
+                            .corner_radius(CornerRadius::same(6))
+                            .inner_margin(Margin::same(8))
+                            .show(ui, |ui| {
+                                ui.set_width(ui.available_width());
+                                render_highlighted_snippet(ui, &snippet, &self.palette);
+                            });
                         if ui
-                            .link(RichText::new(&hit.title).strong().color(self.palette.accent_bright))
+                            .interact(
+                                card_resp.response.rect,
+                                ui.id().with(("sr", &path, s_idx)),
+                                egui::Sense::click(),
+                            )
+                            .on_hover_text(&path)
                             .clicked()
                         {
-                            open_hit = Some(hit.path.clone());
+                            open_hit = Some(path.clone());
                         }
-                        ui.label(
-                            RichText::new(&hit.snippet)
-                                .small()
-                                .color(self.palette.muted),
-                        );
-                    });
+                        ui.add_space(4.0);
+                    }
+                });
             }
         });
         if let Some(p) = open_hit {
@@ -1615,10 +1918,10 @@ impl GraphiteApp {
                     .map(|v| v.len())
                     .unwrap_or(0);
 
-                // Top 34px centered icon-only tab row with backlink count badge
+                // Top 36px centered icon tab strip with backlink pill badge
                 Frame::new()
                     .fill(self.palette.bg_secondary)
-                    .inner_margin(Margin::symmetric(8, 3))
+                    .inner_margin(Margin::symmetric(8, 4))
                     .show(ui, |ui| {
                         ui.set_min_height(28.0);
                         ui.horizontal(|ui| {
@@ -1630,21 +1933,21 @@ impl GraphiteApp {
                                 (RightTab::Backlinks, Icon::Backlinks, "Backlinks"),
                                 (RightTab::Outgoing, Icon::OutgoingLinks, "Outgoing Links"),
                                 (RightTab::Tags, Icon::Tags, "Tags"),
-                                (RightTab::Outline, Icon::Outline, "Outline"),
+                                (RightTab::Outline, Icon::Outline, "Document Outline"),
                                 (RightTab::LocalGraph, Icon::LocalGraph, "Local Graph"),
                             ] {
                                 let resp = icon_button(
                                     ui,
                                     icon,
                                     28.0,
-                                    15.0,
+                                    16.0,
                                     self.right_tab == tab,
                                     tip,
                                     &self.palette,
                                 );
                                 if tab == RightTab::Backlinks && bl_count > 0 {
-                                    let badge_c = egui::pos2(resp.rect.right() - 5.0, resp.rect.top() + 5.0);
-                                    ui.painter().circle_filled(badge_c, 6.0, self.palette.accent);
+                                    let badge_c = egui::pos2(resp.rect.right() - 4.0, resp.rect.top() + 5.0);
+                                    ui.painter().circle_filled(badge_c, 6.5, self.palette.accent);
                                     ui.painter().text(
                                         badge_c,
                                         egui::Align2::CENTER_CENTER,
@@ -1673,102 +1976,154 @@ impl GraphiteApp {
 
                 Frame::new()
                     .fill(self.palette.bg_secondary)
-                    .inner_margin(Margin::same(10))
-                    .show(ui, |ui| {
-                match self.right_tab {
-                    RightTab::Backlinks => {
-                        if let Some(path) = active {
-                            self.show_backlinks_panel(ui, &path);
-                        }
-                    }
-                    RightTab::Outgoing => {
-                        if let Some(path) = active {
-                            let outs = self.db.get_outgoing_links(&path).unwrap_or_default();
-                            let mut open_target = None;
-                            ScrollArea::vertical().id_salt("out_scroll").show(ui, |ui| {
-                                if outs.is_empty() {
-                                    ui.label(RichText::new("No outgoing links.").small().color(self.palette.faint));
-                                }
-                                for (target, is_embed) in outs {
-                                    let prefix = if is_embed { "![[" } else { "[[" };
-                                    if ui.link(format!("{prefix}{target}]]")).clicked() {
-                                        open_target = Some(target);
-                                    }
-                                }
-                            });
-                            if let Some(t) = open_target {
-                                self.open_or_create_by_link(&t);
+                    .inner_margin(Margin::same(12))
+                    .show(ui, |ui| match self.right_tab {
+                        RightTab::Backlinks => {
+                            if let Some(path) = active {
+                                self.show_backlinks_panel(ui, &path);
                             }
                         }
-                    }
-                    RightTab::Tags => {
-                        let tags = self.db.get_tags_with_counts().unwrap_or_default();
-                        let mut filter_tag = None;
-                        ScrollArea::vertical().id_salt("tags_scroll").show(ui, |ui| {
-                            for tc in tags {
-                                ui.horizontal(|ui| {
-                                    if ui
-                                        .link(
-                                            RichText::new(format!("#{}", tc.tag))
-                                                .color(self.palette.accent_bright),
-                                        )
-                                        .clicked()
-                                    {
-                                        filter_tag = Some(tc.tag);
-                                    }
-                                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        RightTab::Outgoing => {
+                            if let Some(path) = active {
+                                let outs = self.db.get_outgoing_links(&path).unwrap_or_default();
+                                let mut open_target = None;
+                                ScrollArea::vertical().id_salt("out_scroll").show(ui, |ui| {
+                                    if outs.is_empty() {
                                         ui.label(
-                                            RichText::new(tc.count.to_string())
-                                                .monospace()
-                                                .small()
+                                            RichText::new("No outgoing links.")
+                                                .size(12.5)
                                                 .color(self.palette.faint),
                                         );
-                                    });
+                                    }
+                                    for (target, is_embed) in outs {
+                                        let prefix = if is_embed { "![[" } else { "[[" };
+                                        if ui
+                                            .link(
+                                                RichText::new(format!("{prefix}{target}]]"))
+                                                    .size(13.0)
+                                                    .color(self.palette.accent_bright),
+                                            )
+                                            .clicked()
+                                        {
+                                            open_target = Some(target);
+                                        }
+                                    }
                                 });
-                            }
-                        });
-                        if let Some(t) = filter_tag {
-                            self.search_tag_filter = t;
-                            self.workspace.left_sidebar_open = true;
-                            self.left_tab = LeftTab::Search;
-                            self.run_search();
-                        }
-                    }
-                    RightTab::Outline => {
-                        if let Some(path) = active {
-                            let headings = self.db.get_headings(&path).unwrap_or_default();
-                            ScrollArea::vertical().id_salt("outline_scroll").show(ui, |ui| {
-                                if headings.is_empty() {
-                                    ui.label(RichText::new("No headings.").small().color(self.palette.faint));
+                                if let Some(t) = open_target {
+                                    self.open_or_create_by_link(&t);
                                 }
-                                for h in headings {
+                            }
+                        }
+                        RightTab::Tags => {
+                            // Nested #parent/child tag tree with counts
+                            let tags = self.db.get_tags_with_counts().unwrap_or_default();
+                            let mut filter_tag = None;
+                            let mut tree_counts: BTreeMap<String, usize> = BTreeMap::new();
+                            for tc in &tags {
+                                let parts: Vec<&str> = tc.tag.split('/').collect();
+                                for depth in 1..=parts.len() {
+                                    let prefix = parts[..depth].join("/");
+                                    *tree_counts.entry(prefix).or_insert(0) += tc.count;
+                                }
+                            }
+                            ScrollArea::vertical().id_salt("tags_scroll").show(ui, |ui| {
+                                if tree_counts.is_empty() {
+                                    ui.label(
+                                        RichText::new("No tags found.")
+                                            .size(12.5)
+                                            .color(self.palette.faint),
+                                    );
+                                }
+                                for (full_tag, count) in tree_counts {
+                                    let depth = full_tag.matches('/').count();
+                                    let leaf = full_tag.rsplit('/').next().unwrap_or(&full_tag);
                                     ui.horizontal(|ui| {
-                                        ui.add_space(((h.level.saturating_sub(1)) * 10) as f32);
-                                        ui.label(
-                                            RichText::new(&h.text)
-                                                .size(12.5)
-                                                .color(if h.level <= 2 {
-                                                    self.palette.text
-                                                } else {
-                                                    self.palette.muted
-                                                }),
+                                        ui.add_space((depth as f32) * 14.0);
+                                        let label = if depth == 0 {
+                                            format!("#{leaf}")
+                                        } else {
+                                            leaf.to_string()
+                                        };
+                                        if ui
+                                            .link(
+                                                RichText::new(label)
+                                                    .size(13.0)
+                                                    .color(self.palette.accent_bright),
+                                            )
+                                            .on_hover_text(format!("#{full_tag}"))
+                                            .clicked()
+                                        {
+                                            filter_tag = Some(full_tag.clone());
+                                        }
+                                        ui.with_layout(
+                                            egui::Layout::right_to_left(egui::Align::Center),
+                                            |ui| {
+                                                ui.label(
+                                                    RichText::new(count.to_string())
+                                                        .monospace()
+                                                        .size(12.0)
+                                                        .color(self.palette.faint),
+                                                );
+                                            },
                                         );
                                     });
                                 }
                             });
-                        }
-                    }
-                    RightTab::LocalGraph => {
-                        if let Some(path) = active {
-                            if let Some(clicked) =
-                                show_local_graph(ui, &self.palette, &self.graph_data, &path)
-                            {
-                                self.open_or_create_by_link(note_stem(&clicked));
+                            if let Some(t) = filter_tag {
+                                self.search_tag_filter = t;
+                                self.workspace.left_sidebar_open = true;
+                                self.left_tab = LeftTab::Search;
+                                self.run_search();
                             }
                         }
-                    }
-                }
-                });
+                        RightTab::Outline => {
+                            if let Some(path) = active {
+                                let headings = self.db.get_headings(&path).unwrap_or_default();
+                                let mut jump_line = None;
+                                ScrollArea::vertical().id_salt("outline_scroll").show(ui, |ui| {
+                                    if headings.is_empty() {
+                                        ui.label(
+                                            RichText::new("No headings.")
+                                                .size(12.5)
+                                                .color(self.palette.faint),
+                                        );
+                                    }
+                                    for h in headings {
+                                        ui.horizontal(|ui| {
+                                            ui.add_space(((h.level.saturating_sub(1)) * 12) as f32);
+                                            let resp = ui.selectable_label(
+                                                false,
+                                                RichText::new(&h.text)
+                                                    .size(13.0)
+                                                    .color(if h.level <= 2 {
+                                                        self.palette.text
+                                                    } else {
+                                                        self.palette.text_secondary
+                                                    }),
+                                            );
+                                            if resp.clicked() {
+                                                jump_line = Some(h.line);
+                                            }
+                                        });
+                                    }
+                                });
+                                if let Some(ln) = jump_line {
+                                    self.pending_outline_line = Some(ln);
+                                    self.editor_cursor_line = Some(ln);
+                                    self.editor_mode = EditorMode::Edit;
+                                }
+                            }
+                        }
+                        RightTab::LocalGraph => {
+                            if let Some(path) = active {
+                                if let Some(clicked) =
+                                    show_local_graph(ui, &self.palette, &self.graph_data, &path)
+                                {
+                                    self.open_or_create_by_link(note_stem(&clicked));
+                                }
+                            }
+                        }
+                    });
             });
         self.workspace.right_sidebar_width = panel.response.rect.width();
     }
@@ -1780,58 +2135,113 @@ impl GraphiteApp {
         let mut link_source: Option<String> = None;
 
         ScrollArea::vertical().id_salt("backlinks_scroll").show(ui, |ui| {
-            ui.label(
+            // Collapsible Linked Mentions
+            egui::CollapsingHeader::new(
                 RichText::new(format!("Linked Mentions ({})", backlinks.len()))
-                    .strong()
-                    .small()
+                    .font(bold_font(12.5))
                     .color(self.palette.muted),
-            );
-            for bl in &backlinks {
-                Frame::new()
-                    .fill(self.palette.bg_primary)
-                    .stroke(Stroke::new(1.0, self.palette.border))
-                    .corner_radius(CornerRadius::same(5))
-                    .inner_margin(Margin::same(8))
-                    .show(ui, |ui| {
-                        ui.set_width(ui.available_width());
-                        if ui
-                            .link(RichText::new(&bl.source_title).color(self.palette.accent_bright))
-                            .clicked()
-                        {
-                            open_p = Some(bl.source_path.clone());
-                        }
-                        ui.label(RichText::new(&bl.context).small().color(self.palette.muted));
-                    });
-            }
-
-            ui.add_space(10.0);
-            ui.label(
-                RichText::new(format!("Unlinked Mentions ({})", unlinked.len()))
-                    .strong()
-                    .small()
-                    .color(self.palette.muted),
-            );
-            for um in &unlinked {
-                Frame::new()
-                    .fill(self.palette.bg_primary)
-                    .stroke(Stroke::new(1.0, self.palette.border))
-                    .corner_radius(CornerRadius::same(5))
-                    .inner_margin(Margin::same(8))
-                    .show(ui, |ui| {
-                        ui.set_width(ui.available_width());
-                        ui.horizontal(|ui| {
-                            if ui.link(RichText::new(&um.source_title).color(self.palette.text)).clicked() {
-                                open_p = Some(um.source_path.clone());
+            )
+            .default_open(self.linked_mentions_open)
+            .show(ui, |ui| {
+                if backlinks.is_empty() {
+                    ui.label(
+                        RichText::new("No linked mentions yet.")
+                            .size(12.0)
+                            .color(self.palette.faint),
+                    );
+                }
+                for bl in &backlinks {
+                    Frame::new()
+                        .fill(self.palette.bg_primary)
+                        .stroke(Stroke::new(1.0, self.palette.border))
+                        .corner_radius(CornerRadius::same(6))
+                        .inner_margin(Margin::same(8))
+                        .show(ui, |ui| {
+                            ui.set_width(ui.available_width());
+                            if ui
+                                .link(
+                                    RichText::new(&bl.source_title)
+                                        .size(13.0)
+                                        .color(self.palette.accent_bright),
+                                )
+                                .clicked()
+                            {
+                                open_p = Some(bl.source_path.clone());
                             }
-                            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                                if ui.small_button("Link").clicked() {
-                                    link_source = Some(um.source_path.clone());
-                                }
-                            });
+                            ui.label(
+                                RichText::new(&bl.context)
+                                    .size(12.0)
+                                    .color(self.palette.muted),
+                            );
                         });
-                        ui.label(RichText::new(&um.snippet).small().color(self.palette.faint));
-                    });
-            }
+                    ui.add_space(4.0);
+                }
+            });
+
+            ui.add_space(8.0);
+            // Collapsible Unlinked Mentions
+            egui::CollapsingHeader::new(
+                RichText::new(format!("Unlinked Mentions ({})", unlinked.len()))
+                    .font(bold_font(12.5))
+                    .color(self.palette.muted),
+            )
+            .default_open(self.unlinked_mentions_open)
+            .show(ui, |ui| {
+                if unlinked.is_empty() {
+                    ui.label(
+                        RichText::new("No unlinked mentions found.")
+                            .size(12.0)
+                            .color(self.palette.faint),
+                    );
+                }
+                for um in &unlinked {
+                    Frame::new()
+                        .fill(self.palette.bg_primary)
+                        .stroke(Stroke::new(1.0, self.palette.border))
+                        .corner_radius(CornerRadius::same(6))
+                        .inner_margin(Margin::same(8))
+                        .show(ui, |ui| {
+                            ui.set_width(ui.available_width());
+                            ui.horizontal(|ui| {
+                                if ui
+                                    .link(
+                                        RichText::new(&um.source_title)
+                                            .size(13.0)
+                                            .color(self.palette.text),
+                                    )
+                                    .clicked()
+                                {
+                                    open_p = Some(um.source_path.clone());
+                                }
+                                ui.with_layout(
+                                    egui::Layout::right_to_left(egui::Align::Center),
+                                    |ui| {
+                                        if ui
+                                            .add(
+                                                egui::Button::new(
+                                                    RichText::new("Link")
+                                                        .size(11.5)
+                                                        .color(self.palette.accent_bright),
+                                                )
+                                                .fill(self.palette.elevated)
+                                                .corner_radius(CornerRadius::same(4)),
+                                            )
+                                            .clicked()
+                                        {
+                                            link_source = Some(um.source_path.clone());
+                                        }
+                                    },
+                                );
+                            });
+                            ui.label(
+                                RichText::new(&um.snippet)
+                                    .size(12.0)
+                                    .color(self.palette.faint),
+                            );
+                        });
+                    ui.add_space(4.0);
+                }
+            });
         });
 
         if let Some(p) = open_p {
@@ -1882,32 +2292,30 @@ impl GraphiteApp {
 
                     ui.label(
                         RichText::new(format!("{} · {} notes", self.vault_name(), self.notes.len()))
-                            .size(11.0)
+                            .size(12.0)
                             .color(self.palette.faint),
                     );
                     if self.status_time.elapsed().as_secs() < 5 {
-                        ui.label(RichText::new("·").size(11.0).color(self.palette.faint));
+                        ui.label(RichText::new("·").size(12.0).color(self.palette.faint));
                         ui.label(
                             RichText::new(&self.status_message)
-                                .size(11.0)
+                                .size(12.0)
                                 .color(self.palette.accent_bright),
                         );
                     }
 
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         ui.spacing_mut().item_spacing.x = 12.0;
-                        ui.horizontal(|ui| {
-                            ui.spacing_mut().item_spacing.x = 5.0;
-                            ui.label(RichText::new("●").size(7.5).color(self.palette.green))
-                                .on_hover_text("SQLite FTS5 index synced");
-                            ui.label(
-                                RichText::new(&self.workspace.active_theme)
-                                    .size(11.5)
-                                    .color(self.palette.muted),
-                            );
-                        });
+                        let (dot_rect, dot_resp) = ui.allocate_exact_size(
+                            egui::vec2(8.0, 8.0),
+                            egui::Sense::hover(),
+                        );
+                        ui.painter()
+                            .circle_filled(dot_rect.center(), 3.2, self.palette.green);
+                        dot_resp.on_hover_text("SQLite FTS5 index synced");
+
                         let mode_lbl = match self.editor_mode {
-                            EditorMode::Edit => "Editing",
+                            EditorMode::Edit => "Live Preview",
                             EditorMode::Split => "Split",
                             EditorMode::Read => "Reading",
                         };
@@ -1915,32 +2323,32 @@ impl GraphiteApp {
                             .add(
                                 egui::Button::new(
                                     RichText::new(mode_lbl)
-                                        .size(11.0)
-                                        .color(self.palette.text_secondary),
+                                        .size(12.0)
+                                        .color(self.palette.muted),
                                 )
                                 .fill(self.palette.elevated)
                                 .stroke(Stroke::NONE)
                                 .corner_radius(CornerRadius::same(4))
-                                .min_size(egui::vec2(0.0, 17.0)),
+                                .min_size(egui::vec2(0.0, 18.0)),
                             )
-                            .on_hover_text("Cycle editor mode (Ctrl+E)")
+                            .on_hover_text("Toggle Live Preview / Reading (Ctrl+E)")
                             .clicked()
                         {
                             self.execute_command(CommandId::ToggleMode, ctx);
                         }
                         ui.label(
                             RichText::new(format!("{chars} characters"))
-                                .size(11.5)
+                                .size(12.0)
                                 .color(self.palette.muted),
                         );
                         ui.label(
                             RichText::new(format!("{words} words"))
-                                .size(11.5)
+                                .size(12.0)
                                 .color(self.palette.muted),
                         );
                         ui.label(
                             RichText::new(format!("{backlinks} backlinks"))
-                                .size(11.5)
+                                .size(12.0)
                                 .color(self.palette.muted),
                         );
                     });
@@ -1957,14 +2365,14 @@ impl GraphiteApp {
                     .inner_margin(Margin {
                         left: 8,
                         right: 8,
-                        top: 6,
+                        top: 8,
                         bottom: 0,
                     }),
             )
             .show(ctx, |ui| {
                 let outer = ui.max_rect();
                 let bottom_y = outer.bottom();
-                // Full-width bottom 1px hairline border (active tab paints over its segment)
+                // Full-width 1px bottom hairline border (active tab paints seamlessly over its segment)
                 ui.painter().line_segment(
                     [
                         egui::pos2(outer.left() - 8.0, bottom_y - 0.5),
@@ -1979,12 +2387,12 @@ impl GraphiteApp {
 
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 4.0;
-                    // Left sidebar toggle ([|)
+                    // Far left (44px aligned above ribbon): Left Sidebar collapse/expand
                     if icon_button(
                         ui,
                         Icon::SidebarLeft,
                         28.0,
-                        15.0,
+                        16.0,
                         self.workspace.left_sidebar_open,
                         "Toggle left sidebar (Ctrl+B)",
                         &self.palette,
@@ -1993,7 +2401,7 @@ impl GraphiteApp {
                     {
                         self.execute_command(CommandId::ToggleLeftSidebar, ctx);
                     }
-                    ui.add_space(6.0);
+                    ui.add_space(4.0);
 
                     let tabs = self.workspace.open_tabs.clone();
                     for (idx, tab) in tabs.iter().enumerate() {
@@ -2002,14 +2410,13 @@ impl GraphiteApp {
                         let is_pinned = self.workspace.pinned_tabs.iter().any(|p| p == tab);
                         let dirty = self.dirty_paths.contains(tab);
                         let label_text = format!(
-                            "{}{}{}",
-                            if is_pinned { "● " } else { "" },
+                            "{}{}",
                             note_stem(tab).trim_end_matches(".canvas"),
                             if dirty { " *" } else { "" }
                         );
-                        let tab_w = (label_text.len() as f32 * 7.2 + 46.0).clamp(120.0, 200.0);
+                        let tab_w = (label_text.len() as f32 * 7.4 + 44.0).clamp(110.0, 200.0);
                         let (tab_rect, tab_resp) = ui.allocate_exact_size(
-                            egui::vec2(tab_w, 32.0),
+                            egui::vec2(tab_w, 30.0),
                             egui::Sense::click(),
                         );
                         let hovered = tab_resp.hovered();
@@ -2020,53 +2427,84 @@ impl GraphiteApp {
                             se: 0,
                         };
                         if is_active {
-                            ui.painter().rect_filled(tab_rect, cr, self.palette.bg_primary);
-                            // Paint 1px left/top/right border with open bottom joining editor seamlessly
+                            ui.painter()
+                                .rect_filled(tab_rect, cr, self.palette.bg_primary);
                             let bstroke = Stroke::new(1.0_f32, self.palette.border);
                             ui.painter().line_segment(
-                                [egui::pos2(tab_rect.left() + 0.5, tab_rect.bottom()), egui::pos2(tab_rect.left() + 0.5, tab_rect.top() + 6.0)],
+                                [
+                                    egui::pos2(tab_rect.left() + 0.5, tab_rect.bottom()),
+                                    egui::pos2(tab_rect.left() + 0.5, tab_rect.top() + 6.0),
+                                ],
                                 bstroke,
                             );
                             ui.painter().line_segment(
-                                [egui::pos2(tab_rect.left() + 6.0, tab_rect.top() + 0.5), egui::pos2(tab_rect.right() - 6.0, tab_rect.top() + 0.5)],
+                                [
+                                    egui::pos2(tab_rect.left() + 6.0, tab_rect.top() + 0.5),
+                                    egui::pos2(tab_rect.right() - 6.0, tab_rect.top() + 0.5),
+                                ],
                                 bstroke,
                             );
                             ui.painter().line_segment(
-                                [egui::pos2(tab_rect.right() - 0.5, tab_rect.top() + 6.0), egui::pos2(tab_rect.right() - 0.5, tab_rect.bottom())],
+                                [
+                                    egui::pos2(tab_rect.right() - 0.5, tab_rect.top() + 6.0),
+                                    egui::pos2(tab_rect.right() - 0.5, tab_rect.bottom()),
+                                ],
                                 bstroke,
                             );
-                            // Seamless bridge covering tab bar bottom hairline
+                            // Merge seamlessly into editor canvas below
                             ui.painter().line_segment(
-                                [egui::pos2(tab_rect.left() + 1.0, bottom_y - 0.5), egui::pos2(tab_rect.right() - 1.0, bottom_y - 0.5)],
+                                [
+                                    egui::pos2(tab_rect.left() + 1.0, bottom_y - 0.5),
+                                    egui::pos2(tab_rect.right() - 1.0, bottom_y - 0.5),
+                                ],
                                 Stroke::new(2.0_f32, self.palette.bg_primary),
                             );
                         } else {
                             if hovered {
-                                ui.painter().rect_filled(tab_rect, cr, self.palette.elevated);
+                                let pill_r = tab_rect.shrink2(egui::vec2(2.0, 2.0));
+                                ui.painter().rect_filled(
+                                    pill_r,
+                                    CornerRadius::same(6),
+                                    self.palette.elevated,
+                                );
                             }
                             if idx > 0 {
                                 ui.painter().line_segment(
                                     [
-                                        egui::pos2(tab_rect.left(), tab_rect.top() + 8.0),
-                                        egui::pos2(tab_rect.left(), tab_rect.bottom() - 8.0),
+                                        egui::pos2(tab_rect.left(), tab_rect.top() + 7.0),
+                                        egui::pos2(tab_rect.left(), tab_rect.bottom() - 7.0),
                                     ],
-                                    Stroke::new(1.0_f32, self.palette.border.linear_multiply(0.7)),
+                                    Stroke::new(1.0_f32, self.palette.border),
                                 );
                             }
                         }
 
-                        // Truncated tab label
-                        let max_chars = ((tab_w - 36.0) / 6.8).max(8.0) as usize;
+                        if is_pinned {
+                            ui.painter().circle_filled(
+                                egui::pos2(tab_rect.left() + 10.0, tab_rect.center().y),
+                                2.5,
+                                self.palette.accent_bright,
+                            );
+                        }
+
+                        let text_x = tab_rect.left() + if is_pinned { 18.0 } else { 12.0 };
+                        let max_chars = ((tab_w - 38.0) / 6.8).max(8.0) as usize;
                         let display: String = if label_text.chars().count() > max_chars {
-                            format!("{}…", label_text.chars().take(max_chars.saturating_sub(1)).collect::<String>())
+                            format!(
+                                "{}…",
+                                label_text
+                                    .chars()
+                                    .take(max_chars.saturating_sub(1))
+                                    .collect::<String>()
+                            )
                         } else {
                             label_text
                         };
                         ui.painter().text(
-                            egui::pos2(tab_rect.left() + 12.0, tab_rect.center().y),
+                            egui::pos2(text_x, tab_rect.center().y),
                             egui::Align2::LEFT_CENTER,
                             display,
-                            FontId::proportional(12.5),
+                            FontId::proportional(13.0),
                             if is_active {
                                 self.palette.text
                             } else if hovered {
@@ -2076,7 +2514,6 @@ impl GraphiteApp {
                             },
                         );
 
-                        // Subtle close × hit region on right side of tab
                         let close_rect = egui::Rect::from_center_size(
                             egui::pos2(tab_rect.right() - 13.0, tab_rect.center().y),
                             egui::vec2(16.0, 16.0),
@@ -2087,18 +2524,31 @@ impl GraphiteApp {
                             .is_some_and(|p| close_rect.contains(p));
                         if !is_pinned && (is_active || hovered) {
                             if close_hovered {
-                                ui.painter().rect_filled(close_rect, CornerRadius::same(3), self.palette.elevated);
+                                ui.painter().rect_filled(
+                                    close_rect,
+                                    CornerRadius::same(4),
+                                    self.palette.elevated,
+                                );
                             }
                             paint_icon(
                                 ui.painter(),
-                                egui::Rect::from_center_size(close_rect.center(), egui::vec2(8.5, 8.5)),
+                                egui::Rect::from_center_size(
+                                    close_rect.center(),
+                                    egui::vec2(9.0, 9.0),
+                                ),
                                 Icon::Close,
-                                if close_hovered { self.palette.text } else { self.palette.faint },
+                                if close_hovered {
+                                    self.palette.text
+                                } else {
+                                    self.palette.faint
+                                },
                                 1.35,
                             );
                         }
 
-                        if tab_resp.secondary_clicked() {
+                        if tab_resp.middle_clicked() && !is_pinned {
+                            close_tab = Some(tab.clone());
+                        } else if tab_resp.secondary_clicked() {
                             toggle_pin = Some(tab.clone());
                         } else if tab_resp.clicked() {
                             if !is_pinned && close_hovered {
@@ -2109,38 +2559,38 @@ impl GraphiteApp {
                         }
                     }
 
-                    // New note tab (+)
+                    // New Tab (+) directly after last tab
                     if icon_button(
                         ui,
                         Icon::Plus,
                         26.0,
-                        13.5,
+                        14.0,
                         false,
-                        "New Note (Ctrl+N)",
+                        "New Tab (Ctrl+T)",
                         &self.palette,
                     )
                     .clicked()
                     {
-                        self.execute_command(CommandId::NewNote, ctx);
+                        self.execute_command(CommandId::NewTab, ctx);
                     }
 
                     if self.show_graph_view {
                         ui.add_space(6.0);
                         ui.label(
                             RichText::new("Global Graph")
-                                .strong()
-                                .size(12.5)
+                                .font(bold_font(13.0))
                                 .color(self.palette.accent_bright),
                         );
                     }
 
+                    // Far right: Split Right + Right Sidebar toggle
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         ui.spacing_mut().item_spacing.x = 4.0;
                         if icon_button(
                             ui,
                             Icon::SidebarRight,
                             28.0,
-                            15.0,
+                            16.0,
                             self.workspace.right_sidebar_open,
                             "Toggle right sidebar",
                             &self.palette,
@@ -2153,9 +2603,9 @@ impl GraphiteApp {
                             ui,
                             Icon::SplitVertical,
                             28.0,
-                            15.0,
+                            16.0,
                             self.workspace.split_tab.is_some(),
-                            "Split pane",
+                            "Split Right (Ctrl+\\)",
                             &self.palette,
                         )
                         .clicked()
@@ -2259,11 +2709,11 @@ impl GraphiteApp {
             return;
         }
 
-        // Breadcrumb bar (32px) + centered 700px readable column with inline 28px title
+        // Breadcrumb bar (34px) + centered 700px readable column with inline bold title
         if is_primary {
             Frame::new()
                 .fill(self.palette.bg_primary)
-                .inner_margin(Margin::symmetric(14, 4))
+                .inner_margin(Margin::symmetric(14, 5))
                 .show(ui, |ui| {
                     ui.set_min_height(24.0);
                     ui.horizontal(|ui| {
@@ -2286,12 +2736,12 @@ impl GraphiteApp {
                         let parts: Vec<&str> = rel_path.split('/').collect();
                         for (idx, part) in parts.iter().enumerate() {
                             if idx + 1 < parts.len() {
-                                ui.label(RichText::new(*part).size(12.0).color(self.palette.faint));
-                                ui.label(RichText::new("/").size(12.0).color(self.palette.faint));
+                                ui.label(RichText::new(*part).size(12.5).color(self.palette.muted));
+                                ui.label(RichText::new("/").size(12.5).color(self.palette.faint));
                             } else {
                                 ui.label(
                                     RichText::new(part.trim_end_matches(".md"))
-                                        .size(12.0)
+                                        .size(12.5)
                                         .color(self.palette.text_secondary),
                                 );
                             }
@@ -2299,20 +2749,39 @@ impl GraphiteApp {
 
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                             ui.spacing_mut().item_spacing.x = 4.0;
-                            ui.menu_button(
-                                RichText::new("⋮").size(15.0).color(self.palette.muted),
+                            let more_popup_id = ui.make_persistent_id(("note_more_menu", rel_path));
+                            let more_open = ui.memory(|m| m.is_popup_open(more_popup_id));
+                            let more_resp = icon_button(
+                                ui,
+                                Icon::MoreVertical,
+                                24.0,
+                                14.0,
+                                more_open,
+                                "More options",
+                                &self.palette,
+                            );
+                            if more_resp.clicked() {
+                                ui.memory_mut(|m| m.toggle_popup(more_popup_id));
+                            }
+                            egui::containers::popup::popup_above_or_below_widget(
+                                ui,
+                                more_popup_id,
+                                &more_resp,
+                                egui::AboveOrBelow::Below,
+                                egui::PopupCloseBehavior::CloseOnClickOutside,
                                 |ui| {
+                                    ui.set_min_width(180.0);
                                     if ui.button("Cycle Task State").clicked() {
                                         self.apply_line_transform(rel_path, 0, cycle_task_keyword_on_line);
-                                        ui.close_menu();
+                                        ui.memory_mut(|m| m.close_popup());
                                     }
                                     if ui.button("Indent Line (Tab)").clicked() {
                                         self.apply_line_transform(rel_path, 0, indent_line);
-                                        ui.close_menu();
+                                        ui.memory_mut(|m| m.close_popup());
                                     }
                                     if ui.button("Outdent Line (Shift+Tab)").clicked() {
                                         self.apply_line_transform(rel_path, 0, unindent_line);
-                                        ui.close_menu();
+                                        ui.memory_mut(|m| m.close_popup());
                                     }
                                     ui.separator();
                                     if ui.button("Export Note…").clicked() {
@@ -2321,7 +2790,7 @@ impl GraphiteApp {
                                             let _ = export_single_file(&self.vault_root, rel_path, &dest);
                                             self.set_status(format!("Exported {suggested}"));
                                         }
-                                        ui.close_menu();
+                                        ui.memory_mut(|m| m.close_popup());
                                     }
                                 },
                             );
@@ -2398,16 +2867,24 @@ impl GraphiteApp {
                 ui.add_space(side_pad);
                 ui.vertical(|ui| {
                     ui.set_max_width(col_w);
+                    let title_size = heading_size(self.palette.font_size, 1);
                     let title_resp = ui.add(
                         TextEdit::singleline(&mut self.title_edit_buf)
-                            .font(FontId::proportional(28.0))
+                            .id(ui.id().with(("note_title", rel_path)))
+                            .font(bold_font(title_size))
                             .text_color(self.palette.text)
                             .frame(false)
                             .desired_width(col_w),
                     );
-                    if title_resp.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter)) {
-                        do_title_rename = true;
-                        return;
+                    if title_resp.lost_focus() {
+                        let enter_hit = ui.input(|i| i.key_pressed(Key::Enter));
+                        let trimmed = self.title_edit_buf.trim();
+                        if !trimmed.is_empty()
+                            && (enter_hit || trimmed != note_stem(rel_path))
+                        {
+                            do_title_rename = true;
+                            return;
+                        }
                     }
                     ui.add_space(8.0);
 
@@ -2449,18 +2926,13 @@ impl GraphiteApp {
                                     ui.horizontal_wrapped(|ui| {
                                         for tag in cleaned {
                                             Frame::new()
-                                                .fill(egui::Color32::from_rgba_unmultiplied(
-                                                    self.palette.accent.r(),
-                                                    self.palette.accent.g(),
-                                                    self.palette.accent.b(),
-                                                    40,
-                                                ))
+                                                .fill(self.palette.tag_pill_bg())
                                                 .corner_radius(CornerRadius::same(10))
                                                 .inner_margin(Margin::symmetric(8, 2))
                                                 .show(ui, |ui| {
                                                     ui.label(
                                                         RichText::new(format!("#{tag}"))
-                                                            .size(11.5)
+                                                            .size(12.0)
                                                             .color(self.palette.accent_bright),
                                                     );
                                                 });
@@ -2731,26 +3203,65 @@ impl GraphiteApp {
         }
 
         let p_clone = palette.clone();
-        let mut layouter = move |ui: &Ui, string: &str, wrap_width: f32| {
-            let job = build_markdown_layout_job(string, &p_clone, wrap_width);
+        let active_line = self.editor_cursor_line;
+        let mut layouter = move |ui: &Ui, buf: &dyn egui::TextBuffer, wrap_width: f32| {
+            let job = build_markdown_layout_job(buf.as_str(), &p_clone, wrap_width, active_line);
             ui.fonts(|f| f.layout_job(job))
         };
 
+        let mut pending_link_open: Option<String> = None;
+        let editor_id = ui.id().with(("md_editor", rel_path));
         let avail_h = ui.available_height().max(260.0);
         ScrollArea::vertical()
             .id_salt(format!("editor_scroll_{rel_path}"))
             .show(ui, |ui| {
                 ui.set_max_width(max_width.max(320.0));
-                let resp = ui.add_sized(
-                    [ui.available_width(), avail_h],
-                    TextEdit::multiline(buf)
-                        .frame(false)
-                        .lock_focus(true)
-                        .layouter(&mut layouter),
-                );
+                let mut output = TextEdit::multiline(buf)
+                    .id(editor_id)
+                    .desired_width(ui.available_width())
+                    .desired_rows(((avail_h / (palette.font_size * 1.5)).floor() as usize).max(16))
+                    .frame(false)
+                    .lock_focus(true)
+                    .layouter(&mut layouter)
+                    .show(ui);
+
+                // Jump cursor to outline heading when selected from right sidebar
+                if let Some(target_line) = self.pending_outline_line.take() {
+                    let target_char = buf
+                        .lines()
+                        .take(target_line)
+                        .map(|l| l.chars().count() + 1)
+                        .sum::<usize>()
+                        .min(buf.chars().count());
+                    output.state.cursor.set_char_range(Some(
+                        egui::text::CCursorRange::one(egui::text::CCursor::new(target_char)),
+                    ));
+                    output.state.store(ui.ctx(), output.response.id);
+                    output.response.request_focus();
+                    self.editor_cursor_line = Some(target_line);
+                } else if output.response.has_focus() {
+                    if let Some(range) = output.state.cursor.char_range() {
+                        let c_idx = range.primary.index;
+                        let line_num = buf.chars().take(c_idx).filter(|&c| c == '\n').count();
+                        self.editor_cursor_line = Some(line_num);
+                    }
+                } else if self.editor_cursor_line.is_some() && !output.response.has_focus() {
+                    self.editor_cursor_line = None;
+                }
+
+                // Ctrl+Click / Cmd+Click on `[[wikilink]]` opens or creates target note
+                if output.response.clicked()
+                    && ui.input(|i| i.modifiers.ctrl || i.modifiers.command)
+                {
+                    if let Some(range) = output.state.cursor.char_range() {
+                        if let Some(target) = wikilink_at_char_index(buf, range.primary.index) {
+                            pending_link_open = Some(target);
+                        }
+                    }
+                }
 
                 // Tab / Shift+Tab bullet nesting inside focused editor
-                if resp.has_focus() {
+                if output.response.has_focus() {
                     let (tab, shift_tab) = ui.input(|i| {
                         (
                             i.key_pressed(Key::Tab) && !i.modifiers.shift,
@@ -2775,7 +3286,7 @@ impl GraphiteApp {
                     }
                 }
 
-                if resp.changed() {
+                if output.response.changed() {
                     self.dirty_paths.insert(rel_path.to_string());
                     self.last_edit_save = Some(Instant::now());
 
@@ -2791,6 +3302,10 @@ impl GraphiteApp {
                     }
                 }
             });
+
+        if let Some(target) = pending_link_open {
+            self.open_or_create_by_link(&target);
+        }
     }
 
     fn show_modals(&mut self, ctx: &egui::Context) {
@@ -2831,17 +3346,20 @@ impl GraphiteApp {
                     .collapsible(false)
                     .resizable(false)
                     .anchor(egui::Align2::CENTER_TOP, [0.0, 84.0])
-                    .fixed_size([560.0, 360.0])
+                    .fixed_size([560.0, 380.0])
                     .frame(frame)
                     .show(ctx, |ui| {
                         let resp = ui.add(
                             TextEdit::singleline(&mut self.switcher_query)
-                                .font(FontId::proportional(16.0))
+                                .font(FontId::proportional(15.0))
                                 .frame(false)
                                 .hint_text("Find or create a note…")
                                 .desired_width(ui.available_width()),
                         );
                         resp.request_focus();
+                        if resp.changed() {
+                            self.switcher_idx = 0;
+                        }
                         ui.add_space(6.0);
                         let div = ui.available_rect_before_wrap();
                         ui.painter().line_segment(
@@ -2850,40 +3368,99 @@ impl GraphiteApp {
                         );
                         ui.add_space(6.0);
 
-                        let matches = self.db.fuzzy_find_notes(&self.switcher_query).unwrap_or_default();
-                        let enter = ui.input(|i| i.key_pressed(Key::Enter));
+                        let matches: Vec<_> = self
+                            .db
+                            .fuzzy_find_notes(&self.switcher_query)
+                            .unwrap_or_default()
+                            .into_iter()
+                            .take(24)
+                            .collect();
+                        let count = matches.len();
+                        let (down, up, enter, shift) = ui.input(|i| {
+                            (
+                                i.key_pressed(Key::ArrowDown),
+                                i.key_pressed(Key::ArrowUp),
+                                i.key_pressed(Key::Enter),
+                                i.modifiers.shift,
+                            )
+                        });
+                        if count > 0 {
+                            if down {
+                                self.switcher_idx = (self.switcher_idx + 1) % count;
+                            }
+                            if up {
+                                self.switcher_idx =
+                                    if self.switcher_idx == 0 { count - 1 } else { self.switcher_idx - 1 };
+                            }
+                            self.switcher_idx = self.switcher_idx.min(count - 1);
+                        } else {
+                            self.switcher_idx = 0;
+                        }
 
                         if enter {
-                            if let Some(first) = matches.first() {
-                                self.open_note(&first.path);
-                            } else if !self.switcher_query.trim().is_empty() {
-                                let q = self.switcher_query.clone();
+                            let q = self.switcher_query.trim().to_string();
+                            if shift && !q.is_empty() {
+                                self.open_or_create_by_link(&q);
+                            } else if let Some(sel) = matches.get(self.switcher_idx) {
+                                self.open_note(&sel.path);
+                            } else if !q.is_empty() {
                                 self.open_or_create_by_link(&q);
                             }
                             open = false;
                         }
 
                         ScrollArea::vertical().id_salt("qs_scroll").show(ui, |ui| {
-                            for (idx, n) in matches.into_iter().take(24).enumerate() {
+                            if matches.is_empty() && !self.switcher_query.trim().is_empty() {
                                 let (rr, r) = ui.allocate_exact_size(
                                     egui::vec2(ui.available_width(), 34.0),
                                     egui::Sense::click(),
                                 );
-                                if idx == 0 || r.hovered() {
-                                    ui.painter().rect_filled(rr, CornerRadius::same(5), self.palette.elevated);
-                                }
+                                ui.painter().rect_filled(rr, CornerRadius::same(6), self.palette.elevated);
                                 ui.painter().text(
-                                    egui::pos2(rr.left() + 10.0, rr.center().y - 5.0),
+                                    egui::pos2(rr.left() + 10.0, rr.center().y),
+                                    egui::Align2::LEFT_CENTER,
+                                    format!("Create \"{}\"", self.switcher_query.trim()),
+                                    FontId::proportional(13.0),
+                                    self.palette.accent_bright,
+                                );
+                                if r.clicked() {
+                                    let q = self.switcher_query.trim().to_string();
+                                    self.open_or_create_by_link(&q);
+                                    open = false;
+                                }
+                            }
+                            for (idx, n) in matches.into_iter().enumerate() {
+                                let selected = idx == self.switcher_idx;
+                                let (rr, r) = ui.allocate_exact_size(
+                                    egui::vec2(ui.available_width(), 36.0),
+                                    egui::Sense::click(),
+                                );
+                                if selected || r.hovered() {
+                                    ui.painter().rect_filled(rr, CornerRadius::same(6), self.palette.elevated);
+                                }
+                                let icon_r = egui::Rect::from_center_size(
+                                    egui::pos2(rr.left() + 14.0, rr.center().y),
+                                    egui::vec2(14.0, 14.0),
+                                );
+                                paint_icon(
+                                    ui.painter(),
+                                    icon_r,
+                                    Icon::FileText,
+                                    if selected { self.palette.accent_bright } else { self.palette.faint },
+                                    1.3,
+                                );
+                                ui.painter().text(
+                                    egui::pos2(rr.left() + 28.0, rr.center().y - 6.0),
                                     egui::Align2::LEFT_CENTER,
                                     &n.title,
-                                    FontId::proportional(13.5),
+                                    FontId::proportional(13.0),
                                     self.palette.text,
                                 );
                                 ui.painter().text(
-                                    egui::pos2(rr.left() + 10.0, rr.center().y + 8.0),
+                                    egui::pos2(rr.left() + 28.0, rr.center().y + 8.0),
                                     egui::Align2::LEFT_CENTER,
                                     &n.path,
-                                    FontId::proportional(11.0),
+                                    FontId::proportional(12.0),
                                     self.palette.faint,
                                 );
                                 if r.clicked() {
@@ -2891,6 +3468,14 @@ impl GraphiteApp {
                                     open = false;
                                 }
                             }
+                        });
+
+                        ui.add_space(4.0);
+                        ui.horizontal(|ui| {
+                            ui.spacing_mut().item_spacing.x = 12.0;
+                            ui.label(RichText::new("↑↓ Navigate").size(12.0).color(self.palette.faint));
+                            ui.label(RichText::new("↵ Open").size(12.0).color(self.palette.faint));
+                            ui.label(RichText::new("Shift+↵ Create").size(12.0).color(self.palette.faint));
                         });
                     });
                 if !open {
@@ -2917,17 +3502,20 @@ impl GraphiteApp {
                     .collapsible(false)
                     .resizable(false)
                     .anchor(egui::Align2::CENTER_TOP, [0.0, 84.0])
-                    .fixed_size([560.0, 380.0])
+                    .fixed_size([560.0, 400.0])
                     .frame(frame)
                     .show(ctx, |ui| {
                         let resp = ui.add(
                             TextEdit::singleline(&mut self.command_query)
-                                .font(FontId::proportional(16.0))
+                                .font(FontId::proportional(15.0))
                                 .frame(false)
                                 .hint_text("Type a command…")
                                 .desired_width(ui.available_width()),
                         );
                         resp.request_focus();
+                        if resp.changed() {
+                            self.command_idx = 0;
+                        }
                         ui.add_space(6.0);
                         let div = ui.available_rect_before_wrap();
                         ui.painter().line_segment(
@@ -2950,22 +3538,45 @@ impl GraphiteApp {
                             .filter(|pc| q.is_empty() || fuzzy_score(&pc.label.to_lowercase(), &q).is_some())
                             .collect();
 
-                        if ui.input(|i| i.key_pressed(Key::Enter)) {
-                            if let Some((_, first)) = matched.first() {
-                                run_cmd = Some(first.id);
-                            } else if let Some(first_p) = matched_plugins.first() {
-                                run_plugin_cmd = Some((first_p.plugin_id.clone(), first_p.id.clone()));
+                        let total = matched.len() + matched_plugins.len();
+                        let (down, up, enter) = ui.input(|i| {
+                            (
+                                i.key_pressed(Key::ArrowDown),
+                                i.key_pressed(Key::ArrowUp),
+                                i.key_pressed(Key::Enter),
+                            )
+                        });
+                        if total > 0 {
+                            if down {
+                                self.command_idx = (self.command_idx + 1) % total;
+                            }
+                            if up {
+                                self.command_idx =
+                                    if self.command_idx == 0 { total - 1 } else { self.command_idx - 1 };
+                            }
+                            self.command_idx = self.command_idx.min(total - 1);
+                        } else {
+                            self.command_idx = 0;
+                        }
+
+                        if enter && total > 0 {
+                            if self.command_idx < matched.len() {
+                                run_cmd = Some(matched[self.command_idx].1.id);
+                            } else if let Some(pc) = matched_plugins.get(self.command_idx - matched.len()) {
+                                run_plugin_cmd = Some((pc.plugin_id.clone(), pc.id.clone()));
                             }
                         }
 
+                        let builtin_len = matched.len();
                         ScrollArea::vertical().id_salt("cmd_scroll").show(ui, |ui| {
                             for (idx, (_, cmd)) in matched.into_iter().enumerate() {
+                                let selected = idx == self.command_idx;
                                 let (rr, r) = ui.allocate_exact_size(
-                                    egui::vec2(ui.available_width(), 30.0),
+                                    egui::vec2(ui.available_width(), 32.0),
                                     egui::Sense::click(),
                                 );
-                                if idx == 0 || r.hovered() {
-                                    ui.painter().rect_filled(rr, CornerRadius::same(5), self.palette.elevated);
+                                if selected || r.hovered() {
+                                    ui.painter().rect_filled(rr, CornerRadius::same(6), self.palette.elevated);
                                 }
                                 ui.painter().text(
                                     egui::pos2(rr.left() + 10.0, rr.center().y),
@@ -2976,7 +3587,7 @@ impl GraphiteApp {
                                 );
                                 if let Some(hk_key) = cmd.shortcut_key {
                                     if let Some(binding) = self.hotkeys.bindings.get(hk_key) {
-                                        let pill_w = (binding.len() as f32 * 6.8 + 14.0).max(40.0);
+                                        let pill_w = (binding.len() as f32 * 7.2 + 14.0).max(40.0);
                                         let pill_r = egui::Rect::from_center_size(
                                             egui::pos2(rr.right() - pill_w * 0.5 - 8.0, rr.center().y),
                                             egui::vec2(pill_w, 20.0),
@@ -2992,7 +3603,7 @@ impl GraphiteApp {
                                             pill_r.center(),
                                             egui::Align2::CENTER_CENTER,
                                             binding,
-                                            FontId::monospace(10.5),
+                                            FontId::proportional(12.0),
                                             self.palette.muted,
                                         );
                                     }
@@ -3001,13 +3612,14 @@ impl GraphiteApp {
                                     run_cmd = Some(cmd.id);
                                 }
                             }
-                            for pc in matched_plugins {
+                            for (p_idx, pc) in matched_plugins.into_iter().enumerate() {
+                                let selected = builtin_len + p_idx == self.command_idx;
                                 let (rr, r) = ui.allocate_exact_size(
-                                    egui::vec2(ui.available_width(), 30.0),
+                                    egui::vec2(ui.available_width(), 32.0),
                                     egui::Sense::click(),
                                 );
-                                if r.hovered() {
-                                    ui.painter().rect_filled(rr, CornerRadius::same(5), self.palette.elevated);
+                                if selected || r.hovered() {
+                                    ui.painter().rect_filled(rr, CornerRadius::same(6), self.palette.elevated);
                                 }
                                 ui.painter().text(
                                     egui::pos2(rr.left() + 10.0, rr.center().y),
@@ -3041,17 +3653,17 @@ impl GraphiteApp {
                     .collapsible(false)
                     .resizable(false)
                     .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
-                    .fixed_size([780.0, 540.0])
+                    .fixed_size([800.0, 560.0])
                     .frame(
                         Frame::new()
                             .fill(self.palette.bg_primary)
                             .stroke(Stroke::new(1.0_f32, self.palette.border_subtle))
                             .corner_radius(CornerRadius::same(8))
-                            .inner_margin(Margin::same(10)),
+                            .inner_margin(Margin::same(12)),
                     )
                     .show(ctx, |ui| {
                         ui.horizontal_top(|ui| {
-                            // Left category nav column (190px, #262626)
+                            // Left category nav column (190px, #282828)
                             Frame::new()
                                 .fill(self.palette.bg_secondary)
                                 .stroke(Stroke::new(1.0_f32, self.palette.border))
@@ -3059,7 +3671,7 @@ impl GraphiteApp {
                                 .inner_margin(Margin::same(8))
                                 .show(ui, |ui| {
                                     ui.set_width(174.0);
-                                    ui.set_min_height(468.0);
+                                    ui.set_min_height(496.0);
                                     ui.vertical(|ui| {
                                         ui.spacing_mut().item_spacing.y = 2.0;
                                         for (tab, label) in [
@@ -3067,12 +3679,12 @@ impl GraphiteApp {
                                             (SettingsTab::Editor, "Editor"),
                                             (SettingsTab::Appearance, "Appearance"),
                                             (SettingsTab::Hotkeys, "Hotkeys"),
-                                            (SettingsTab::CorePlugins, "Plugins"),
+                                            (SettingsTab::CorePlugins, "Core Plugins"),
                                             (SettingsTab::Vault, "Vault"),
                                         ] {
                                             let active = self.settings_tab == tab;
                                             let resp = ui.add_sized(
-                                                [158.0, 28.0],
+                                                [158.0, 30.0],
                                                 egui::Button::new(
                                                     RichText::new(label)
                                                         .size(13.0)
@@ -3087,7 +3699,7 @@ impl GraphiteApp {
                                                 } else {
                                                     egui::Color32::TRANSPARENT
                                                 })
-                                                .corner_radius(CornerRadius::same(5)),
+                                                .corner_radius(CornerRadius::same(6)),
                                             );
                                             if resp.clicked() {
                                                 self.settings_tab = tab;
@@ -3096,68 +3708,85 @@ impl GraphiteApp {
                                     });
                                 });
 
-                            ui.add_space(14.0);
+                            ui.add_space(16.0);
 
-                            // Right scrollable settings pane (#1e1e1e)
+                            // Right scrollable settings pane (#1c1c1c)
                             ScrollArea::vertical().id_salt("settings_scroll").show(ui, |ui| {
-                                ui.set_min_width(540.0);
+                                ui.set_min_width(560.0);
                                 match self.settings_tab {
                                     SettingsTab::General => {
-                                        ui.heading("General");
-                                        ui.add_space(8.0);
+                                        ui.label(RichText::new("General").font(bold_font(20.0)).color(self.palette.text));
+                                        ui.add_space(12.0);
                                         ui.horizontal(|ui| {
-                                            ui.label("Daily notes folder:");
+                                            ui.add_sized([170.0, 24.0], egui::Label::new(RichText::new("Daily notes folder").size(15.0).color(self.palette.text)));
                                             if ui.text_edit_singleline(&mut self.workspace.daily_notes_folder).changed() {
                                                 self.workspace_dirty = true;
                                             }
                                         });
+                                        ui.add_space(8.0);
                                         ui.horizontal(|ui| {
-                                            ui.label("Date format:");
+                                            ui.add_sized([170.0, 24.0], egui::Label::new(RichText::new("Date format").size(15.0).color(self.palette.text)));
                                             if ui.text_edit_singleline(&mut self.workspace.daily_date_format).changed() {
                                                 self.workspace_dirty = true;
                                             }
                                         });
-                                        ui.add_space(8.0);
-                                        ui.checkbox(&mut self.props_expanded, "Expand YAML Properties by default");
+                                        ui.add_space(12.0);
+                                        ui.separator();
+                                        ui.add_space(10.0);
+                                        ui.horizontal(|ui| {
+                                            ui.label(RichText::new("Expand YAML Properties by default").size(15.0).color(self.palette.text));
+                                            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                                toggle_switch(ui, &mut self.props_expanded, &self.palette);
+                                            });
+                                        });
                                     }
                                     SettingsTab::Editor => {
-                                        ui.heading("Editor");
-                                        ui.add_space(8.0);
-                                        ui.checkbox(
-                                            &mut self.readable_line_length,
-                                            "Readable line length (center document column)",
-                                        );
-                                        ui.add_space(6.0);
+                                        ui.label(RichText::new("Editor").font(bold_font(20.0)).color(self.palette.text));
+                                        ui.add_space(12.0);
+                                        ui.horizontal(|ui| {
+                                            ui.vertical(|ui| {
+                                                ui.label(RichText::new("Readable line length").size(15.0).color(self.palette.text));
+                                                ui.label(RichText::new("Center the document column at a comfortable reading width.").size(12.0).color(self.palette.muted));
+                                            });
+                                            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                                toggle_switch(ui, &mut self.readable_line_length, &self.palette);
+                                            });
+                                        });
+                                        ui.add_space(12.0);
+                                        ui.separator();
+                                        ui.add_space(10.0);
                                         if ui
                                             .add(egui::Slider::new(&mut self.workspace.font_size, 12.0..=22.0).text("Base font size (px)"))
                                             .changed()
                                         {
                                             theme_changed = true;
                                         }
+                                        ui.add_space(6.0);
                                         if ui
                                             .add(egui::Slider::new(&mut self.workspace.line_width, 520.0..=1100.0).text("Readable line width (px)"))
                                             .changed()
                                         {
                                             theme_changed = true;
                                         }
-                                        ui.add_space(6.0);
+                                        ui.add_space(8.0);
                                         ui.label(
-                                            RichText::new("Heading scale tracks body font size automatically (H1 26px down to H6 15px).")
-                                                .small()
+                                            RichText::new("Golden-ratio heading scale tracks body font size automatically.")
+                                                .size(12.0)
                                                 .color(self.palette.muted),
                                         );
                                     }
                                     SettingsTab::Appearance => {
-                                        ui.heading("Appearance");
-                                        ui.add_space(6.0);
+                                        ui.label(RichText::new("Appearance").font(bold_font(20.0)).color(self.palette.text));
+                                        ui.add_space(8.0);
                                         ui.label(
                                             RichText::new("Theme Presets (.vault/themes/*.toml)")
-                                                .small()
+                                                .size(12.0)
                                                 .color(self.palette.muted),
                                         );
-                                        ui.add_space(4.0);
+                                        ui.add_space(6.0);
                                         // 4 styled theme cards
                                         ui.horizontal_wrapped(|ui| {
+                                            ui.spacing_mut().item_spacing = egui::vec2(8.0, 8.0);
                                             for t in &self.themes {
                                                 let active = t.name == self.workspace.active_theme;
                                                 let bg = hex_to_color32(&t.colors.background_primary);
@@ -3173,12 +3802,12 @@ impl GraphiteApp {
                                                     .corner_radius(CornerRadius::same(8))
                                                     .inner_margin(Margin::same(10));
                                                 let inner_resp = card.show(ui, |ui| {
-                                                    ui.set_width(112.0);
-                                                    let (sw_rect, _) = ui.allocate_exact_size(egui::vec2(112.0, 32.0), egui::Sense::hover());
+                                                    ui.set_width(110.0);
+                                                    let (sw_rect, _) = ui.allocate_exact_size(egui::vec2(110.0, 34.0), egui::Sense::hover());
                                                     ui.painter().rect_filled(sw_rect, CornerRadius::same(4), bg);
                                                     ui.painter().circle_filled(sw_rect.right_center() - egui::vec2(16.0, 0.0), 7.0, ac);
                                                     ui.add_space(4.0);
-                                                    ui.label(RichText::new(&t.name).strong().size(12.5).color(fg));
+                                                    ui.label(RichText::new(&t.name).font(bold_font(12.5)).color(fg));
                                                 });
                                                 if ui
                                                     .interact(inner_resp.response.rect, ui.id().with(&t.name), egui::Sense::click())
@@ -3197,9 +3826,50 @@ impl GraphiteApp {
                                             }
                                         });
 
+                                        ui.add_space(14.0);
+                                        ui.separator();
                                         ui.add_space(10.0);
+                                        ui.label(RichText::new("Accent color").size(15.0).color(self.palette.text));
+                                        ui.add_space(6.0);
+                                        const SWATCHES: &[(&str, &str)] = &[
+                                            ("Violet", "#7c3aed"),
+                                            ("Blue", "#027aff"),
+                                            ("Green", "#44cf6e"),
+                                            ("Orange", "#e9973f"),
+                                            ("Pink", "#fa99cd"),
+                                            ("Cyan", "#53dfdd"),
+                                            ("Red", "#fb464c"),
+                                        ];
                                         ui.horizontal(|ui| {
-                                            ui.label("Accent color:");
+                                            ui.spacing_mut().item_spacing.x = 8.0;
+                                            for (name, hex) in SWATCHES {
+                                                let col = hex_to_color32(hex);
+                                                let active = self
+                                                    .workspace
+                                                    .accent_override
+                                                    .as_deref()
+                                                    .map(|a| a.eq_ignore_ascii_case(hex))
+                                                    .unwrap_or(false);
+                                                let (sr, sresp) = ui.allocate_exact_size(egui::vec2(24.0, 24.0), egui::Sense::click());
+                                                ui.painter().circle_filled(sr.center(), 10.0, col);
+                                                if active {
+                                                    ui.painter().circle_stroke(
+                                                        sr.center(),
+                                                        12.0,
+                                                        Stroke::new(2.0_f32, self.palette.text),
+                                                    );
+                                                }
+                                                if sresp.on_hover_text(*name).clicked() {
+                                                    self.workspace.accent_override = Some((*hex).to_string());
+                                                    self.accent_picker_rgb = [
+                                                        col.r() as f32 / 255.0,
+                                                        col.g() as f32 / 255.0,
+                                                        col.b() as f32 / 255.0,
+                                                    ];
+                                                    theme_changed = true;
+                                                }
+                                            }
+                                            ui.add_space(6.0);
                                             if ui.color_edit_button_rgb(&mut self.accent_picker_rgb).changed() {
                                                 let rgb = [
                                                     (self.accent_picker_rgb[0] * 255.0) as u8,
@@ -3217,31 +3887,32 @@ impl GraphiteApp {
                                                 reload_toml = true;
                                             }
                                         });
+                                        ui.add_space(8.0);
                                         ui.label(
                                             RichText::new(format!("Folder: {}", themes_dir(&self.vault_root).display()))
                                                 .monospace()
-                                                .small()
+                                                .size(12.0)
                                                 .color(self.palette.faint),
                                         );
                                     }
                                     SettingsTab::Hotkeys => {
-                                        ui.heading("Hotkeys (.vault/hotkeys.toml)");
-                                        ui.add_space(8.0);
+                                        ui.label(RichText::new("Hotkeys (.vault/hotkeys.toml)").font(bold_font(20.0)).color(self.palette.text));
+                                        ui.add_space(10.0);
                                         let mut hk_changed = false;
                                         let keys: Vec<String> = self.hotkeys.bindings.keys().cloned().collect();
                                         for k in keys {
                                             ui.horizontal(|ui| {
                                                 ui.add_sized(
-                                                    [180.0, 22.0],
+                                                    [200.0, 24.0],
                                                     egui::Label::new(
                                                         RichText::new(&k)
                                                             .monospace()
-                                                            .small()
+                                                            .size(12.0)
                                                             .color(self.palette.text_secondary),
                                                     ),
                                                 );
                                                 if let Some(val) = self.hotkeys.bindings.get_mut(&k) {
-                                                    if ui.add(TextEdit::singleline(val).desired_width(140.0)).changed() {
+                                                    if ui.add(TextEdit::singleline(val).desired_width(150.0)).changed() {
                                                         hk_changed = true;
                                                     }
                                                 }
@@ -3252,8 +3923,8 @@ impl GraphiteApp {
                                         }
                                     }
                                     SettingsTab::CorePlugins => {
-                                        ui.heading("Core Plugins (Pure Rust)");
-                                        ui.add_space(8.0);
+                                        ui.label(RichText::new("Core Plugins").font(bold_font(20.0)).color(self.palette.text));
+                                        ui.add_space(10.0);
                                         let manifests = self.plugins.manifests();
                                         let mut toggle_plugin: Option<(String, bool)> = None;
                                         for m in manifests {
@@ -3262,22 +3933,30 @@ impl GraphiteApp {
                                                 .fill(self.palette.bg_secondary)
                                                 .stroke(Stroke::new(1.0_f32, self.palette.border))
                                                 .corner_radius(CornerRadius::same(6))
-                                                .inner_margin(Margin::symmetric(10, 8))
+                                                .inner_margin(Margin::symmetric(12, 10))
                                                 .show(ui, |ui| {
                                                     ui.set_width(ui.available_width());
-                                                    if ui
-                                                        .checkbox(&mut enabled, format!("{}  v{}", m.name, m.version))
-                                                        .changed()
-                                                    {
-                                                        toggle_plugin = Some((m.id, enabled));
-                                                    }
-                                                    ui.label(
-                                                        RichText::new(&m.description)
-                                                            .small()
-                                                            .color(self.palette.muted),
-                                                    );
+                                                    ui.horizontal(|ui| {
+                                                        ui.vertical(|ui| {
+                                                            ui.label(
+                                                                RichText::new(format!("{}  v{}", m.name, m.version))
+                                                                    .size(15.0)
+                                                                    .color(self.palette.text),
+                                                            );
+                                                            ui.label(
+                                                                RichText::new(&m.description)
+                                                                    .size(12.0)
+                                                                    .color(self.palette.muted),
+                                                            );
+                                                        });
+                                                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                                            if toggle_switch(ui, &mut enabled, &self.palette).changed() {
+                                                                toggle_plugin = Some((m.id, enabled));
+                                                            }
+                                                        });
+                                                    });
                                                 });
-                                            ui.add_space(4.0);
+                                            ui.add_space(6.0);
                                         }
                                         if let Some((pid, val)) = toggle_plugin {
                                             self.plugins.set_enabled(&pid, val);
@@ -3285,15 +3964,15 @@ impl GraphiteApp {
                                         }
                                     }
                                     SettingsTab::Vault => {
-                                        ui.heading("Vault & Backup");
-                                        ui.add_space(8.0);
+                                        ui.label(RichText::new("Vault & Backup").font(bold_font(20.0)).color(self.palette.text));
+                                        ui.add_space(10.0);
                                         ui.label(
                                             RichText::new(self.vault_root.display().to_string())
                                                 .monospace()
-                                                .small()
+                                                .size(12.0)
                                                 .color(self.palette.text_secondary),
                                         );
-                                        ui.add_space(6.0);
+                                        ui.add_space(10.0);
                                         ui.horizontal(|ui| {
                                             if ui.button("Open Vault…").clicked() {
                                                 pick_vault = true;
@@ -3410,6 +4089,55 @@ fn ribbon_btn(
     )
     .on_hover_text(tooltip)
     .clicked()
+}
+
+fn render_highlighted_snippet(ui: &mut Ui, snippet: &str, palette: &ResolvedPalette) {
+    let highlight_bg = egui::Color32::from_rgba_unmultiplied(
+        palette.yellow.r(),
+        palette.yellow.g(),
+        palette.yellow.b(),
+        60,
+    );
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing.x = 0.0;
+        let mut rest = snippet;
+        while let Some(open) = rest.find('«') {
+            if open > 0 {
+                ui.label(
+                    RichText::new(&rest[..open])
+                        .size(12.0)
+                        .color(palette.text_secondary),
+                );
+            }
+            let after_open = &rest[open + '«'.len_utf8()..];
+            if let Some(close) = after_open.find('»') {
+                let matched = &after_open[..close];
+                if !matched.is_empty() {
+                    ui.label(
+                        RichText::new(matched)
+                            .size(12.0)
+                            .color(palette.text)
+                            .background_color(highlight_bg),
+                    );
+                }
+                rest = &after_open[close + '»'.len_utf8()..];
+            } else {
+                ui.label(
+                    RichText::new(after_open)
+                        .size(12.0)
+                        .color(palette.text_secondary),
+                );
+                return;
+            }
+        }
+        if !rest.is_empty() {
+            ui.label(
+                RichText::new(rest)
+                    .size(12.0)
+                    .color(palette.text_secondary),
+            );
+        }
+    });
 }
 
 fn note_stem(path: &str) -> &str {
