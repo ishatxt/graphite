@@ -1,0 +1,171 @@
+name: Release Graphite
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag to publish (e.g. v0.1.0)'
+        required: false
+        default: 'v0.1.0'
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  build-linux:
+    name: Build Linux (x86_64)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo dependencies
+        uses: Swatinem/rust-cache@v2
+
+      - name: Install system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libxcb-render0-dev \
+            libxcb-shape0-dev \
+            libxcb-xfixes0-dev \
+            libxkbcommon-dev \
+            libssl-dev \
+            libgtk-3-dev \
+            libfontconfig1-dev \
+            pkg-config
+
+      - name: Build graphite_app (release)
+        run: cargo build --release -p graphite_app
+
+      - name: Package tar.gz and AppImage
+        run: |
+          set -euo pipefail
+          # Package portable tarball (binary target name in crates/graphite_app/Cargo.toml is `graphite`)
+          tar -czf graphite-linux-x86_64.tar.gz -C target/release graphite
+
+          # Build AppDir for AppImage
+          mkdir -p AppDir/usr/bin AppDir/usr/share/applications AppDir/usr/share/icons/hicolor/scalable/apps
+          cp target/release/graphite AppDir/usr/bin/graphite
+          chmod +x AppDir/usr/bin/graphite
+
+          cp assets/graphite-logo.svg AppDir/graphite.svg
+          cp assets/graphite-logo.svg AppDir/usr/share/icons/hicolor/scalable/apps/graphite.svg
+
+          cat > AppDir/graphite.desktop <<'EOF'
+          [Desktop Entry]
+          Type=Application
+          Name=Graphite
+          Comment=Local-first Markdown knowledge base forged in pure Rust
+          Exec=graphite
+          Icon=graphite
+          Terminal=false
+          Categories=Office;Utility;
+          EOF
+          cp AppDir/graphite.desktop AppDir/usr/share/applications/graphite.desktop
+
+          cat > AppDir/AppRun <<'EOF'
+          #!/bin/sh
+          HERE="$(dirname "$(readlink -f "$0")")"
+          exec "$HERE/usr/bin/graphite" "$@"
+          EOF
+          chmod +x AppDir/AppRun
+
+          curl -fsSL -o appimagetool-x86_64.AppImage \
+            https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
+          chmod +x appimagetool-x86_64.AppImage
+          ARCH=x86_64 APPIMAGE_EXTRACT_AND_RUN=1 ./appimagetool-x86_64.AppImage AppDir Graphite-x86_64.AppImage
+
+      - name: Upload Linux artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-linux
+          path: |
+            graphite-linux-x86_64.tar.gz
+            Graphite-x86_64.AppImage
+          if-no-files-found: error
+
+  build-windows:
+    name: Build Windows (x86_64)
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo dependencies
+        uses: Swatinem/rust-cache@v2
+
+      - name: Build graphite_app (release)
+        run: cargo build --release -p graphite_app
+
+      - name: Package Windows zip
+        shell: pwsh
+        run: |
+          Compress-Archive -Path "target/release/graphite.exe" -DestinationPath "graphite-windows-x86_64.zip" -Force
+
+      - name: Upload Windows artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-windows
+          path: graphite-windows-x86_64.zip
+          if-no-files-found: error
+
+  build-macos:
+    name: Build macOS (aarch64)
+    runs-on: macos-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo dependencies
+        uses: Swatinem/rust-cache@v2
+
+      - name: Build graphite_app (release)
+        run: cargo build --release -p graphite_app
+
+      - name: Package macOS tar.gz
+        run: tar -czf graphite-macos-aarch64.tar.gz -C target/release graphite
+
+      - name: Upload macOS artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-macos
+          path: graphite-macos-aarch64.tar.gz
+          if-no-files-found: error
+
+  publish:
+    name: Publish GitHub Release
+    needs: [build-linux, build-windows, build-macos]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download release artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Verify packaged artifacts
+        run: ls -lh dist/
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+          name: Graphite ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+          generate_release_notes: true
+          files: dist/*

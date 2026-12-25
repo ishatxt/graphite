@@ -103,7 +103,7 @@ export function Navbar({ onScrollTo }: NavbarProps) {
         </nav>
 
         <a
-          href="https://github.com/graphite-notes/graphite"
+          href="https://github.com/ishatxt/graphite"
           target="_blank"
           rel="noreferrer"
           className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-[#333333] bg-[#212121] px-4 py-1.5 text-[12.5px] font-medium text-[#dcddde] transition-colors hover:border-[#a882ff]/60 hover:bg-[#262626] whitespace-nowrap"

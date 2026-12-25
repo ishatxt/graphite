@@ -17,38 +17,38 @@ const OPTIONS: InstallOption[] = [
   {
     id: 'linux',
     tabLabel: 'Linux',
-    headline: 'Linux (.AppImage / .deb)',
-    artifact: 'Graphite_x86_64.AppImage',
-    note: 'Works across Ubuntu, Fedora, Arch, and NixOS using native WebKitGTK.',
-    command: 'chmod +x Graphite_*.AppImage && ./Graphite_*.AppImage',
-    releaseUrl: 'https://github.com/graphite-notes/graphite/releases',
+    headline: 'Linux (One-Line / .AppImage)',
+    artifact: 'graphite-linux-x86_64.tar.gz / Graphite-x86_64.AppImage',
+    note: 'Installs cleanly to ~/.local/bin/graphite with no sudo required across Ubuntu, Fedora, Arch, and NixOS.',
+    command: 'curl -fsSL https://raw.githubusercontent.com/ishatxt/graphite/main/install.sh | sh',
+    releaseUrl: 'https://github.com/ishatxt/graphite/releases/latest',
   },
   {
     id: 'macos',
     tabLabel: 'macOS',
-    headline: 'macOS (.dmg)',
-    artifact: 'Graphite_aarch64.dmg',
-    note: 'Universal native bundle powered by WKWebView with minimal battery drain.',
-    command: 'xattr -cr /Applications/Graphite.app && open /Applications/Graphite.app',
-    releaseUrl: 'https://github.com/graphite-notes/graphite/releases',
+    headline: 'macOS (Apple Silicon)',
+    artifact: 'graphite-macos-aarch64.tar.gz',
+    note: 'Native GPU-accelerated pure Rust binary for Apple Silicon Macs with zero webview bloat.',
+    command: 'curl -fsSL https://raw.githubusercontent.com/ishatxt/graphite/main/install.sh | sh',
+    releaseUrl: 'https://github.com/ishatxt/graphite/releases/latest',
   },
   {
     id: 'windows',
     tabLabel: 'Windows',
-    headline: 'Windows (.exe)',
-    artifact: 'Graphite_x64-setup.exe',
-    note: 'Compact native installer running on WebView2 with zero bundled Chromium.',
-    command: 'winget install --id GraphiteNotes.Graphite -e',
-    releaseUrl: 'https://github.com/graphite-notes/graphite/releases',
+    headline: 'Windows (x86_64 .zip)',
+    artifact: 'graphite-windows-x86_64.zip',
+    note: 'Standalone native executable built with eframe + egui — extract and run graphite.exe directly.',
+    command: 'Expand-Archive graphite-windows-x86_64.zip -DestinationPath .\\Graphite',
+    releaseUrl: 'https://github.com/ishatxt/graphite/releases/latest',
   },
   {
     id: 'source',
     tabLabel: 'Source',
     headline: 'Build from Source',
-    artifact: 'cargo tauri build',
-    note: 'Compile the Rust workspace crates and Tauri v2 desktop binary locally.',
-    command: 'npm install && cargo tauri build',
-    releaseUrl: 'https://github.com/graphite-notes/graphite',
+    artifact: 'cargo run --release -p graphite_app',
+    note: 'Compile the pure-Rust workspace crates and native eframe/egui desktop binary locally.',
+    command: 'cargo run --release -p graphite_app',
+    releaseUrl: 'https://github.com/ishatxt/graphite',
   },
 ];
 
@@ -95,7 +95,7 @@ export function DownloadSection({ initialPlatform = 'linux' }: DownloadSectionPr
             Ready for every desktop.
           </h2>
           <p className="mt-3 text-[15px] leading-relaxed text-[#999999]">
-            Pick a pre-built release or compile the Rust + Tauri v2 workspace directly from source.
+            Pick a pre-built release or compile the pure-Rust workspace directly from source.
           </p>
         </div>
 

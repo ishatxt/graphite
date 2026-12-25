@@ -21,7 +21,7 @@ export function Footer({ onScrollTo }: FooterProps) {
 
         <div className="flex flex-wrap items-center justify-center gap-6 text-[13px] text-[#999999]">
           <a
-            href="https://github.com/graphite-notes/graphite"
+            href="https://github.com/ishatxt/graphite"
             target="_blank"
             rel="noreferrer"
             className="transition-colors hover:text-[#dcddde]"
@@ -29,7 +29,15 @@ export function Footer({ onScrollTo }: FooterProps) {
             GitHub
           </a>
           <a
-            href="https://github.com/graphite-notes/graphite#readme"
+            href="https://github.com/ishatxt/graphite/releases/latest"
+            target="_blank"
+            rel="noreferrer"
+            className="transition-colors hover:text-[#dcddde]"
+          >
+            Releases
+          </a>
+          <a
+            href="https://github.com/ishatxt/graphite#readme"
             target="_blank"
             rel="noreferrer"
             className="transition-colors hover:text-[#dcddde]"
@@ -37,7 +45,7 @@ export function Footer({ onScrollTo }: FooterProps) {
             Documentation
           </a>
           <a
-            href="https://github.com/graphite-notes/graphite/blob/main/LICENSE"
+            href="https://github.com/ishatxt/graphite#license"
             target="_blank"
             rel="noreferrer"
             className="transition-colors hover:text-[#dcddde]"

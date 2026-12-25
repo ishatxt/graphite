@@ -206,7 +206,7 @@ export default function App() {
               </button>
 
               <a
-                href="https://github.com/graphite-notes/graphite"
+                href="https://github.com/ishatxt/graphite"
                 target="_blank"
                 rel="noreferrer"
                 className="inline-flex items-center gap-1.5 rounded-lg border border-[#333333] bg-[#212121]/85 px-6 py-3 text-[14.5px] font-medium text-[#dcddde] backdrop-blur-sm transition-colors hover:border-[#a882ff]/60 hover:bg-[#262626]"

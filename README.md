@@ -1,82 +1,91 @@
-# Graphite
+<p align="center">
+  <img src="assets/graphite-logo.svg" width="96" alt="Graphite Logo" />
+</p>
 
-A pure-Rust, GPU-accelerated, local-first Markdown knowledge base built with `eframe` and `egui`, embedded **SQLite FTS5** search, bidirectional `[[wikilinks]]`, JSON Canvas (`.canvas`) boards, force-directed graph views, TOML themes/hotkeys, and a pure-Rust plugin registry.
+<h1 align="center">Graphite</h1>
 
-> **GitHub Pages Showcase:** The standalone marketing/showcase site lives completely isolated inside [`website/`](./website/) and deploys automatically via [`.github/workflows/deploy-pages.yml`](./.github/workflows/deploy-pages.yml).
+<p align="center">
+  <em>Local-first Markdown knowledge base forged in 100% pure Rust</em>
+</p>
+
+<p align="center">
+  <a href="https://github.com/ishatxt/graphite/releases/latest">
+    <img src="https://img.shields.io/github/v/release/ishatxt/graphite?style=flat-square&color=7c3aed&label=release" alt="Latest Release" />
+  </a>
+  <img src="https://img.shields.io/badge/100%25-Pure%20Rust-a882ff?style=flat-square&logo=rust&logoColor=white" alt="Pure Rust" />
+  <a href="https://ishatxt.github.io/graphite/">
+    <img src="https://img.shields.io/badge/website-live-52b788?style=flat-square" alt="Live Website" />
+  </a>
+  <img src="https://img.shields.io/badge/license-MIT-333333?style=flat-square" alt="MIT License" />
+</p>
+
+<p align="center">
+  <a href="https://github.com/ishatxt/graphite/releases/latest"><strong>Downloads (Releases)</strong></a>
+  &nbsp;·&nbsp;
+  <a href="https://ishatxt.github.io/graphite/"><strong>Live Showcase Website</strong></a>
+  &nbsp;·&nbsp;
+  <a href="https://github.com/ishatxt/graphite"><strong>GitHub Repository</strong></a>
+</p>
+
+---
+
+## Quick Install
+
+Install the latest pre-built binary to `~/.local/bin/graphite` (no `sudo` required):
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/ishatxt/graphite/main/install.sh | sh
+```
+
+Prefer manual downloads? Grab **Linux (`.AppImage` / `.tar.gz`)**, **Windows (`.zip`)**, or **macOS Apple Silicon (`.tar.gz`)** from [GitHub Releases](https://github.com/ishatxt/graphite/releases/latest), or explore the showcase at [ishatxt.github.io/graphite](https://ishatxt.github.io/graphite/).
 
 ## Features
 
-- **Native Pure-Rust Desktop App (`eframe` + `egui`)**: Zero webview overhead, GPU-accelerated UI, fast startup, and plain UTF-8 Markdown files on disk.
-- **Editor & Reading Modes**: Edit, Split, and Reading views with inline syntax highlighting, collapsible YAML `Properties` editor, tab/shift-tab outliner nesting, interactive checkboxes, and `TODO` / `DOING` / `DONE` / `LATER` / `NOW` task cycling.
-- **Linked Thinking**: Bidirectional `[[wikilinks]]`, `![[embeds]]` rendered as transclusion cards, hover previews on links, linked & unlinked mentions with one-click linking, hierarchical `#tags`, document outline, and link-rewriting atomic renames.
-- **Embedded SQLite FTS5 Search & Live Watcher**: Parallel vault scanning (`walkdir` + `rayon`), `rusqlite` (bundled + FTS5) full-text search with `path:` and `#tag` filters, and live filesystem watching (`notify-debouncer-mini`) that refreshes notes and `.toml` themes automatically.
-- **JSON Canvas (`.canvas`) & Graph Views**: Obsidian-compatible `.canvas` spatial boards with draggable text/file cards, preset colors, pan/zoom, and cubic Bezier edges, plus Global and Local GPU-painted force-directed graphs.
-- **TOML Themes & Hotkeys**: Hot-reloading `<vault>/.vault/themes/*.toml` presets (**Obsidian Dark**, **Obsidian Light**, **Nord**, **Dracula**), live accent color picker, font/line-width sliders, and editable `<vault>/.vault/hotkeys.toml`.
-- **Pure-Rust Plugins**: Trait-based `vault_plugins` hook registry (commands, ribbon actions, Reading View badges) with persistent enable/disable toggles in `<vault>/.vault/plugins.json`.
-- **Safe Vault I/O & Transfer**: Atomic writes (temp file + rename), single-note export from the right-click context menu, full vault backup export, and `.md`/`.canvas`/image import via native file dialogs (`rfd`).
+- **Native GPU-Accelerated Desktop App (`eframe` + `egui`)** — Zero Electron or webview overhead; instant startup and plain UTF-8 Markdown files on disk.
+- **Edit, Split & Reading Modes** — Inline syntax highlighting, collapsible YAML `Properties` editor, outliner tab nesting, interactive checkboxes, and `TODO` / `DOING` / `DONE` / `LATER` / `NOW` task cycling.
+- **Linked Thinking** — Bidirectional `[[wikilinks]]`, `![[embeds]]` rendered as transclusion cards, hover previews, linked & unlinked mentions with one-click linking, hierarchical `#tags`, outline TOC, and link-rewriting atomic renames.
+- **Embedded SQLite FTS5 & Live Watcher** — Parallel vault scanning (`walkdir` + `rayon`), instant `rusqlite` FTS5 search with `path:` and `#tag` filters, and live filesystem watching (`notify-debouncer-mini`) for notes and `.toml` themes.
+- **JSON Canvas & Graph Views** — Obsidian-compatible `.canvas` spatial boards with draggable text/file cards, preset colors, pan/zoom, and Bezier edges, plus Global and Local force-directed graph views.
+- **TOML Themes & Hotkeys** — Hot-reloading `<vault>/.vault/themes/*.toml` presets (**Obsidian Dark**, **Obsidian Light**, **Nord**, **Dracula**), accent picker, font/width sliders, and editable `<vault>/.vault/hotkeys.toml`.
+- **Pure-Rust Plugins** — Trait-based `vault_plugins` registry (commands, ribbon actions, Reading View badges) persisted in `<vault>/.vault/plugins.json`.
+- **Safe Vault I/O & Transfer** — Atomic saves (temp file + rename), right-click single-note export, full vault backup export, and `.md`/`.canvas`/image import via native file dialogs (`rfd`).
 
-## Workspace Structure
+## Workspace Architecture
 
 ```text
 .
 ├── Cargo.toml                  # Rust workspace manifest (LTO + strip release profile)
+├── install.sh                  # POSIX one-line installer (~/.local/bin/graphite)
+├── assets/
+│   └── graphite-logo.svg       # Unified vector logo used in README & Linux AppImage
 ├── crates/
 │   ├── vault_core/             # Markdown/outliner parser, YAML frontmatter, atomic fs ops, JSON Canvas, export/import
-│   ├── vault_index/            # Bundled SQLite FTS5 index, rayon parallel scanner, notify live watcher, graph edges
+│   ├── vault_index/            # Bundled SQLite FTS5 index, rayon parallel scanner, notify watcher, graph edges
 │   ├── vault_theme/            # TOML theme loader, built-in presets, hotkeys, workspace state persistence
 │   ├── vault_plugins/          # Pure-Rust plugin trait, built-in plugins, and JSON toggle persistence
 │   └── graphite_app/           # eframe + egui desktop binary (`graphite`)
-├── website/                    # Isolated GitHub Pages showcase site (GSAP + Lenis + HTML5 Canvas)
+├── website/                    # Isolated GitHub Pages showcase (GSAP + Lenis + HTML5 Canvas)
 └── .github/workflows/
-    └── deploy-pages.yml        # Builds and deploys website/dist to GitHub Pages
+    ├── deploy-pages.yml        # Builds & deploys website/dist to GitHub Pages
+    └── release.yml             # Parallel Linux/Windows/macOS release builds
 ```
 
-## Build & Run Locally
+## Build from Source
 
 ### Prerequisites
 
 - **Rust `1.89.0+`** (required by `rusqlite 0.44.0` / edition 2024 dependency support)
-- **Linux system libraries** (for `eframe` + `rfd` GTK/X11/Wayland):
+- **Linux system libraries** (`eframe`/`egui` + `rfd`):
   ```bash
-  sudo apt-get install -y libgtk-3-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev libxkbcommon-dev libssl-dev libfontconfig1-dev
+  sudo apt-get install -y libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev libxkbcommon-dev libssl-dev libgtk-3-dev libfontconfig1-dev pkg-config
   ```
 
-### Compile, Test, and Launch
+### Run & Test
 
 ```bash
-# Run all workspace unit tests
+cargo run --release -p graphite_app
+cargo run --release -p graphite_app -- --vault /path/to/your/vault
 cargo test --workspace
-
-# Build optimized release binary (LTO, stripped)
-cargo build --release --bin graphite
-
-# Launch Graphite (uses ~/GraphiteVault by default, or pass --vault)
-cargo run --release --bin graphite
-cargo run --release --bin graphite -- --vault /path/to/your/vault
-```
-
-## Keyboard Shortcuts
-
-| Action | Shortcut |
-| --- | --- |
-| Quick Switcher | `Ctrl+O` |
-| Command Palette | `Ctrl+P` |
-| Global Graph View | `Ctrl+G` |
-| Daily Note | `Ctrl+D` |
-| New Note | `Ctrl+N` |
-| Global Search | `Ctrl+Shift+F` |
-| Cycle Edit / Split / Read | `Ctrl+E` |
-| Toggle Left Sidebar | `Ctrl+B` |
-| Save Immediately | `Ctrl+S` |
-| Settings | `Ctrl+,` |
-
-## Showcase Website
-
-The GitHub Pages site in `website/` is completely separate from the Rust application:
-
-```bash
-npm --prefix website ci
-NODE_ENV=production npm --prefix website run build
 ```
 
 ## License
