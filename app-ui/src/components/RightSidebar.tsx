@@ -1,13 +1,19 @@
+import { lazy, memo, Suspense } from "react";
 import { ArrowUpRight, GitFork, Hash, Link2, ListTree } from "lucide-react";
 import type {
+  BacklinkHit,
   BacklinksPayload,
   GraphData,
   Heading,
   OutgoingLink,
   RightTab,
   TagCount,
+  UnlinkedMention,
 } from "../types";
-import { GraphView } from "./GraphView";
+
+const LazyGraphView = lazy(() =>
+  import("./GraphView").then((m) => ({ default: m.GraphView })),
+);
 
 interface RightSidebarProps {
   width: number;
@@ -27,7 +33,50 @@ interface RightSidebarProps {
   onJumpHeading: (line: number) => void;
 }
 
-export function RightSidebar({
+const BacklinkRow = memo(function BacklinkRow({
+  bl,
+  onOpen,
+}: {
+  bl: BacklinkHit;
+  onOpen: (path: string) => void;
+}) {
+  return (
+    <div className="panel-card">
+      <div className="panel-card-title" onClick={() => onOpen(bl.source_path)}>
+        {bl.source_title}
+      </div>
+      <div className="panel-card-ctx">{bl.context}</div>
+    </div>
+  );
+});
+
+const UnlinkedMentionRow = memo(function UnlinkedMentionRow({
+  um,
+  targetTitle,
+  onOpen,
+  onLink,
+}: {
+  um: UnlinkedMention;
+  targetTitle: string;
+  onOpen: (path: string) => void;
+  onLink: (sourcePath: string, targetTitle: string) => void;
+}) {
+  return (
+    <div className="panel-card">
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+        <div className="panel-card-title" onClick={() => onOpen(um.source_path)}>
+          {um.source_title}
+        </div>
+        <button className="copy-btn" onClick={() => onLink(um.source_path, targetTitle)}>
+          Link
+        </button>
+      </div>
+      <div className="panel-card-ctx">{um.snippet}</div>
+    </div>
+  );
+});
+
+export const RightSidebar = memo(function RightSidebar({
   width,
   activeTab,
   activeNotePath,
@@ -94,12 +143,7 @@ export function RightSidebar({
             <div className="empty-hint">No linked mentions yet.</div>
           ) : (
             backlinks.linked.map((bl) => (
-              <div key={`${bl.source_path}-${bl.is_embed}`} className="panel-card">
-                <div className="panel-card-title" onClick={() => onOpenNote(bl.source_path)}>
-                  {bl.source_title}
-                </div>
-                <div className="panel-card-ctx">{bl.context}</div>
-              </div>
+              <BacklinkRow key={`${bl.source_path}-${bl.is_embed}`} bl={bl} onOpen={onOpenNote} />
             ))
           )}
 
@@ -111,20 +155,13 @@ export function RightSidebar({
             <div className="empty-hint">No unlinked mentions.</div>
           ) : (
             backlinks.unlinked.map((um) => (
-              <div key={um.source_path} className="panel-card">
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                  <div className="panel-card-title" onClick={() => onOpenNote(um.source_path)}>
-                    {um.source_title}
-                  </div>
-                  <button
-                    className="copy-btn"
-                    onClick={() => onLinkMention(um.source_path, activeNoteTitle)}
-                  >
-                    Link
-                  </button>
-                </div>
-                <div className="panel-card-ctx">{um.snippet}</div>
-              </div>
+              <UnlinkedMentionRow
+                key={um.source_path}
+                um={um}
+                targetTitle={activeNoteTitle}
+                onOpen={onOpenNote}
+                onLink={onLinkMention}
+              />
             ))
           )}
         </div>
@@ -209,13 +246,15 @@ export function RightSidebar({
       )}
 
       {activeTab === "graph" && (
-        <GraphView
-          data={graphData}
-          activeNotePath={activeNotePath}
-          localOnly
-          onOpenNote={onOpenNote}
-        />
+        <Suspense fallback={null}>
+          <LazyGraphView
+            data={graphData}
+            activeNotePath={activeNotePath}
+            localOnly
+            onOpenNote={onOpenNote}
+          />
+        </Suspense>
       )}
     </aside>
   );
-}
+});

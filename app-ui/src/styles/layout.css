@@ -27,7 +27,7 @@
   background: transparent;
   color: var(--text-muted);
   cursor: pointer;
-  transition: background var(--transition), color var(--transition);
+  transition: background-color 80ms ease, color 80ms ease;
 }
 .icon-btn:hover {
   background: var(--bg-hover);
@@ -92,7 +92,7 @@
   color: var(--text-muted);
   font-size: 12.5px;
   cursor: pointer;
-  transition: background var(--transition), color var(--transition);
+  transition: background-color 80ms ease, color 80ms ease;
   flex-shrink: 0;
 }
 .tab-item:hover {
@@ -126,7 +126,7 @@
   color: var(--text-faint);
   opacity: 0;
   cursor: pointer;
-  transition: opacity var(--transition), background var(--transition), color var(--transition);
+  transition: background-color 80ms ease, color 80ms ease;
 }
 .tab-item:hover .tab-close,
 .tab-item.active .tab-close {
@@ -166,7 +166,7 @@
   background: transparent;
   color: var(--text-muted);
   cursor: pointer;
-  transition: background var(--transition), color var(--transition);
+  transition: background-color 80ms ease, color 80ms ease;
 }
 .ribbon-btn:hover {
   background: var(--bg-hover);
@@ -233,6 +233,7 @@
   flex: 1;
   overflow-y: auto;
   padding: 4px 6px 12px;
+  contain: layout style;
 }
 
 /* File Tree */
@@ -247,7 +248,7 @@
   color: var(--text-secondary);
   font-size: 13px;
   cursor: pointer;
-  transition: background var(--transition), color var(--transition);
+  transition: none;
 }
 .tree-row:hover {
   background: var(--bg-hover);
@@ -299,7 +300,6 @@
   background: var(--bg-modal);
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-md);
-  box-shadow: var(--shadow-modal);
 }
 .context-item {
   display: flex;
@@ -314,7 +314,7 @@
   font-size: 12.5px;
   text-align: left;
   cursor: pointer;
-  transition: background var(--transition), color var(--transition);
+  transition: background-color 80ms ease, color 80ms ease;
 }
 .context-item:hover {
   background: var(--bg-hover);
@@ -366,7 +366,7 @@
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
   cursor: pointer;
-  transition: border-color var(--transition), background var(--transition);
+  transition: background-color 80ms ease, color 80ms ease;
 }
 .search-card:hover {
   border-color: var(--border-strong);
@@ -399,7 +399,7 @@
   padding: 8px 10px;
   border-top: 1px solid var(--border);
   cursor: pointer;
-  transition: background var(--transition);
+  transition: background-color 80ms ease;
 }
 .vault-bar:hover {
   background: var(--bg-hover);
@@ -487,7 +487,7 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  transition: background var(--transition), color var(--transition);
+  transition: background-color 80ms ease, color 80ms ease;
 }
 .outline-row:hover {
   background: var(--bg-hover);
@@ -554,6 +554,7 @@
   flex: 1;
   overflow-y: auto;
   padding: 28px 36px 96px;
+  contain: layout style;
 }
 .editor-column {
   width: 100%;
@@ -872,6 +873,7 @@
   width: 100%;
   height: 100%;
   cursor: grab;
+  will-change: transform;
 }
 .graph-canvas:active {
   cursor: grabbing;
@@ -891,7 +893,6 @@
   background: var(--bg-modal);
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-md);
-  box-shadow: var(--shadow-modal);
   z-index: 11;
   display: flex;
   flex-direction: column;
@@ -914,8 +915,7 @@
   align-items: flex-start;
   justify-content: center;
   padding-top: 11vh;
-  background: var(--backdrop);
-  backdrop-filter: blur(8px);
+  background: rgba(0, 0, 0, 0.55);
 }
 .modal-backdrop.centered {
   align-items: center;
@@ -929,7 +929,6 @@
   background: var(--bg-modal);
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-lg);
-  box-shadow: var(--shadow-modal);
   overflow: hidden;
 }
 .modal-card.settings {
@@ -966,7 +965,7 @@
   cursor: pointer;
   font-size: 13px;
   color: var(--text-secondary);
-  transition: background var(--transition);
+  transition: background-color 80ms ease, color 80ms ease;
 }
 .modal-item:hover,
 .modal-item.selected {
@@ -1007,7 +1006,7 @@
   text-align: left;
   font-size: 13px;
   cursor: pointer;
-  transition: background var(--transition);
+  transition: background-color 80ms ease, color 80ms ease;
 }
 .settings-nav-item:hover {
   background: var(--bg-hover);
@@ -1051,7 +1050,7 @@
   border: 1px solid var(--border-strong);
   background: var(--bg-hover);
   cursor: pointer;
-  transition: background var(--transition), border-color var(--transition);
+  transition: background-color 80ms ease, border-color 80ms ease;
   flex-shrink: 0;
 }
 .switch::after {
@@ -1063,7 +1062,7 @@
   height: 16px;
   border-radius: 50%;
   background: var(--text-muted);
-  transition: transform var(--transition), background var(--transition);
+  transition: transform 80ms ease, background-color 80ms ease;
 }
 .switch.on {
   background: var(--accent-strong);
@@ -1087,7 +1086,7 @@
   background: var(--bg-sidebar);
   cursor: pointer;
   text-align: left;
-  transition: border-color var(--transition), transform var(--transition);
+  transition: border-color 80ms ease;
 }
 .theme-card:hover {
   border-color: var(--border-strong);
@@ -1130,7 +1129,7 @@
   color: var(--text);
   font-size: 12.5px;
   cursor: pointer;
-  transition: background var(--transition), border-color var(--transition);
+  transition: background-color 80ms ease, border-color 80ms ease;
 }
 .btn:hover {
   border-color: var(--accent);

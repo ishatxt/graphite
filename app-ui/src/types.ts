@@ -158,6 +158,18 @@ export interface SettingsPayload {
   plugins: PluginManifest[];
 }
 
+export interface InitWorkspacePayload {
+  settings: SettingsPayload;
+  vault_path: string;
+  tree: VaultTree;
+  active_note_path: string | null;
+  active_note_content: NoteContent | null;
+  split_note_content: NoteContent | null;
+  tags: TagCount[];
+  backlinks: BacklinksPayload;
+  outgoing: OutgoingLink[];
+}
+
 export type LeftTab = "files" | "search" | "bookmarks";
 export type RightTab = "backlinks" | "outgoing" | "tags" | "outline" | "graph";
 export type EditorMode = "live" | "reading";

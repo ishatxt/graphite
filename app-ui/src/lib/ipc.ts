@@ -3,6 +3,7 @@ import { open } from "@tauri-apps/plugin-dialog";
 import type {
   BacklinksPayload,
   GraphData,
+  InitWorkspacePayload,
   NoteContent,
   NoteStats,
   OutgoingLink,
@@ -17,6 +18,7 @@ import type {
 } from "../types";
 
 export const api = {
+  initWorkspace: () => invoke<InitWorkspacePayload>("init_workspace"),
   openVault: (path?: string) => invoke<VaultInfo>("open_vault", { path: path ?? null }),
   getVaultTree: () => invoke<VaultTree>("get_vault_tree"),
   readNote: (relPath: string) => invoke<NoteContent>("read_note", { relPath }),

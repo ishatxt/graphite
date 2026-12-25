@@ -1,3 +1,4 @@
+import { memo } from "react";
 import { Columns2, FileText, Network, PanelLeft, PanelRight, Plus, X } from "lucide-react";
 import { GRAPH_TAB_ID } from "../types";
 
@@ -21,7 +22,50 @@ function tabLabel(path: string): string {
   return name.replace(/\.md$/i, "");
 }
 
-export function TopTabBar({
+const TabItem = memo(function TabItem({
+  tab,
+  isActive,
+  onSelect,
+  onClose,
+}: {
+  tab: string;
+  isActive: boolean;
+  onSelect: (tab: string) => void;
+  onClose: (tab: string) => void;
+}) {
+  const isGraph = tab === GRAPH_TAB_ID;
+  const label = tabLabel(tab);
+  return (
+    <div
+      role="tab"
+      aria-selected={isActive}
+      className={`tab-item ${isActive ? "active" : ""}`}
+      onClick={() => onSelect(tab)}
+      onAuxClick={(e) => {
+        if (e.button === 1) {
+          e.preventDefault();
+          onClose(tab);
+        }
+      }}
+      title={isGraph ? "Global Graph" : tab}
+    >
+      {isGraph ? <Network size={13} strokeWidth={1.6} /> : <FileText size={13} strokeWidth={1.6} />}
+      <span className="tab-title">{label}</span>
+      <button
+        className="tab-close"
+        aria-label={`Close ${label}`}
+        onClick={(e) => {
+          e.stopPropagation();
+          onClose(tab);
+        }}
+      >
+        <X size={12} strokeWidth={1.8} />
+      </button>
+    </div>
+  );
+});
+
+export const TopTabBar = memo(function TopTabBar({
   tabs,
   activeTab,
   leftOpen,
@@ -47,43 +91,15 @@ export function TopTabBar({
       </div>
 
       <div className="tabs-strip" role="tablist">
-        {tabs.map((tab) => {
-          const isActive = tab === activeTab;
-          const isGraph = tab === GRAPH_TAB_ID;
-          return (
-            <div
-              key={tab}
-              role="tab"
-              aria-selected={isActive}
-              className={`tab-item ${isActive ? "active" : ""}`}
-              onClick={() => onSelectTab(tab)}
-              onAuxClick={(e) => {
-                if (e.button === 1) {
-                  e.preventDefault();
-                  onCloseTab(tab);
-                }
-              }}
-              title={isGraph ? "Global Graph" : tab}
-            >
-              {isGraph ? (
-                <Network size={13} strokeWidth={1.6} />
-              ) : (
-                <FileText size={13} strokeWidth={1.6} />
-              )}
-              <span className="tab-title">{tabLabel(tab)}</span>
-              <button
-                className="tab-close"
-                aria-label={`Close ${tabLabel(tab)}`}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onCloseTab(tab);
-                }}
-              >
-                <X size={12} strokeWidth={1.8} />
-              </button>
-            </div>
-          );
-        })}
+        {tabs.map((tab) => (
+          <TabItem
+            key={tab}
+            tab={tab}
+            isActive={tab === activeTab}
+            onSelect={onSelectTab}
+            onClose={onCloseTab}
+          />
+        ))}
 
         <button
           className="icon-btn"
@@ -113,4 +129,4 @@ export function TopTabBar({
       </div>
     </header>
   );
-}
+});

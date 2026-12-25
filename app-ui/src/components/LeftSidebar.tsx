@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Bookmark,
   ChevronRight,
@@ -99,7 +99,85 @@ function renderSnippet(snippet: string) {
   );
 }
 
-export function LeftSidebar({
+const FileTreeRow = memo(function FileTreeRow({
+  name,
+  path,
+  isActive,
+  isRenaming,
+  renameDraft,
+  onOpen,
+  onContext,
+  onRenameDraftChange,
+  onCommitRename,
+  onCancelRename,
+}: {
+  name: string;
+  path: string;
+  isActive: boolean;
+  isRenaming: boolean;
+  renameDraft: string;
+  onOpen: (path: string) => void;
+  onContext: (x: number, y: number, path: string, isFolder: boolean) => void;
+  onRenameDraftChange: (v: string) => void;
+  onCommitRename: () => void;
+  onCancelRename: () => void;
+}) {
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (isRenaming) inputRef.current?.select();
+  }, [isRenaming]);
+
+  return (
+    <div
+      className={`tree-row ${isActive ? "active" : ""}`}
+      onClick={() => !isRenaming && onOpen(path)}
+      onContextMenu={(e) => {
+        e.preventDefault();
+        onContext(e.clientX, e.clientY, path, false);
+      }}
+    >
+      <FileText size={13} strokeWidth={1.5} color={isActive ? "var(--accent)" : "var(--text-faint)"} />
+      {isRenaming ? (
+        <input
+          ref={inputRef}
+          className="tree-inline-input"
+          value={renameDraft}
+          onChange={(e) => onRenameDraftChange(e.target.value)}
+          onBlur={onCommitRename}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") onCommitRename();
+            if (e.key === "Escape") onCancelRename();
+          }}
+          onClick={(e) => e.stopPropagation()}
+        />
+      ) : (
+        <span className="tree-row-label">{name}</span>
+      )}
+    </div>
+  );
+});
+
+const BookmarkRow = memo(function BookmarkRow({
+  path,
+  isActive,
+  onOpen,
+}: {
+  path: string;
+  isActive: boolean;
+  onOpen: (path: string) => void;
+}) {
+  return (
+    <div className={`tree-row ${isActive ? "active" : ""}`} onClick={() => onOpen(path)}>
+      <Bookmark size={13} color="var(--accent)" />
+      <span className="tree-row-label">
+        {(path.split("/").pop() ?? path).replace(/\.md$/i, "")}
+      </span>
+    </div>
+  );
+});
+
+export const LeftSidebar = memo(function LeftSidebar({
   width,
   activeTab,
   vaultName,
@@ -123,7 +201,6 @@ export function LeftSidebar({
   const [renamingPath, setRenamingPath] = useState<string | null>(null);
   const [renameDraft, setRenameDraft] = useState("");
   const [ctxMenu, setCtxMenu] = useState<{ x: number; y: number; path: string; isFolder: boolean } | null>(null);
-  const renameRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     setExpanded((prev) => {
@@ -132,10 +209,6 @@ export function LeftSidebar({
       return next;
     });
   }, [folders]);
-
-  useEffect(() => {
-    if (renamingPath) renameRef.current?.select();
-  }, [renamingPath]);
 
   useEffect(() => {
     if (!ctxMenu) return;
@@ -150,21 +223,31 @@ export function LeftSidebar({
 
   const tree = useMemo(() => buildTree(folders, notes), [folders, notes]);
 
-  const toggleFolder = (path: string) => {
+  const toggleFolder = useCallback((path: string) => {
     setExpanded((prev) => {
       const next = new Set(prev);
       if (next.has(path)) next.delete(path);
       else next.add(path);
       return next;
     });
-  };
+  }, []);
 
-  const commitRename = () => {
+  const handleOpenContext = useCallback((x: number, y: number, path: string, isFolder: boolean) => {
+    setCtxMenu({ x, y, path, isFolder });
+  }, []);
+
+  const commitRename = useCallback(() => {
     if (renamingPath && renameDraft.trim()) {
       onRenameNote(renamingPath, renameDraft.trim());
     }
     setRenamingPath(null);
-  };
+  }, [onRenameNote, renameDraft, renamingPath]);
+
+  const cancelRename = useCallback(() => {
+    setRenamingPath(null);
+  }, []);
+
+  const openNoteSingle = useCallback((path: string) => onOpenNote(path), [onOpenNote]);
 
   const renderNode = (node: TreeNode) => {
     if (node.isFolder) {
@@ -176,7 +259,7 @@ export function LeftSidebar({
             onClick={() => toggleFolder(node.path)}
             onContextMenu={(e) => {
               e.preventDefault();
-              setCtxMenu({ x: e.clientX, y: e.clientY, path: node.path, isFolder: true });
+              handleOpenContext(e.clientX, e.clientY, node.path, true);
             }}
           >
             <span className={`tree-chevron ${isOpen ? "open" : ""}`}>
@@ -192,37 +275,21 @@ export function LeftSidebar({
       );
     }
 
-    const isActive = node.path === activeNotePath;
     const isRenaming = renamingPath === node.path;
-
     return (
-      <div
+      <FileTreeRow
         key={node.path}
-        className={`tree-row ${isActive ? "active" : ""}`}
-        onClick={() => !isRenaming && onOpenNote(node.path)}
-        onContextMenu={(e) => {
-          e.preventDefault();
-          setCtxMenu({ x: e.clientX, y: e.clientY, path: node.path, isFolder: false });
-        }}
-      >
-        <FileText size={13} strokeWidth={1.5} color={isActive ? "var(--accent)" : "var(--text-faint)"} />
-        {isRenaming ? (
-          <input
-            ref={renameRef}
-            className="tree-inline-input"
-            value={renameDraft}
-            onChange={(e) => setRenameDraft(e.target.value)}
-            onBlur={commitRename}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") commitRename();
-              if (e.key === "Escape") setRenamingPath(null);
-            }}
-            onClick={(e) => e.stopPropagation()}
-          />
-        ) : (
-          <span className="tree-row-label">{node.name}</span>
-        )}
-      </div>
+        name={node.name}
+        path={node.path}
+        isActive={node.path === activeNotePath}
+        isRenaming={isRenaming}
+        renameDraft={isRenaming ? renameDraft : ""}
+        onOpen={openNoteSingle}
+        onContext={handleOpenContext}
+        onRenameDraftChange={setRenameDraft}
+        onCommitRename={commitRename}
+        onCancelRename={cancelRename}
+      />
     );
   };
 
@@ -322,16 +389,12 @@ export function LeftSidebar({
               <div className="empty-hint">No bookmarked notes yet.</div>
             ) : (
               bookmarks.map((path) => (
-                <div
+                <BookmarkRow
                   key={path}
-                  className={`tree-row ${path === activeNotePath ? "active" : ""}`}
-                  onClick={() => onOpenNote(path)}
-                >
-                  <Bookmark size={13} color="var(--accent)" />
-                  <span className="tree-row-label">
-                    {(path.split("/").pop() ?? path).replace(/\.md$/i, "")}
-                  </span>
-                </div>
+                  path={path}
+                  isActive={path === activeNotePath}
+                  onOpen={openNoteSingle}
+                />
               ))
             )}
           </div>
@@ -349,7 +412,10 @@ export function LeftSidebar({
       {ctxMenu && (
         <div
           className="context-menu"
-          style={{ left: Math.min(ctxMenu.x, window.innerWidth - 180), top: Math.min(ctxMenu.y, window.innerHeight - 160) }}
+          style={{
+            left: Math.min(ctxMenu.x, window.innerWidth - 180),
+            top: Math.min(ctxMenu.y, window.innerHeight - 160),
+          }}
           onClick={(e) => e.stopPropagation()}
         >
           {ctxMenu.isFolder ? (
@@ -409,4 +475,4 @@ export function LeftSidebar({
       )}
     </aside>
   );
-}
+});

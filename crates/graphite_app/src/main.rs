@@ -106,6 +106,19 @@ pub struct SettingsPayload {
     pub plugins: Vec<PluginManifest>,
 }
 
+#[derive(Debug, Clone, Serialize)]
+pub struct InitWorkspacePayload {
+    pub settings: SettingsPayload,
+    pub vault_path: String,
+    pub tree: VaultTree,
+    pub active_note_path: Option<String>,
+    pub active_note_content: Option<NoteContent>,
+    pub split_note_content: Option<NoteContent>,
+    pub tags: Vec<TagCount>,
+    pub backlinks: BacklinksPayload,
+    pub outgoing: Vec<OutgoingLink>,
+}
+
 fn default_vault_path() -> PathBuf {
     std::env::var_os("HOME")
         .or_else(|| std::env::var_os("USERPROFILE"))
@@ -139,7 +152,7 @@ fn safe_rel_path(raw: &str) -> Result<String, String> {
     Ok(norm)
 }
 
-fn open_vault_state(vault_root: PathBuf) -> Result<InnerState, String> {
+fn open_vault_state(vault_root: PathBuf, scan_async: bool) -> Result<InnerState, String> {
     let _ = fs::create_dir_all(&vault_root);
     let _ = ensure_sample_vault(&vault_root);
     let _ = ensure_default_configs(&vault_root);
@@ -148,7 +161,20 @@ fn open_vault_state(vault_root: PathBuf) -> Result<InnerState, String> {
     let mut db = VaultIndexDb::open(&db_path)
         .or_else(|_| VaultIndexDb::open_in_memory())
         .map_err(|e| e.to_string())?;
-    db.scan_vault(&vault_root).map_err(|e| e.to_string())?;
+
+    let existing_count = db.list_notes().map(|n| n.len()).unwrap_or(0);
+    if !scan_async || existing_count == 0 {
+        db.scan_vault(&vault_root).map_err(|e| e.to_string())?;
+    } else {
+        // Warm startup: show cached WAL index instantly and refresh FTS5 in background
+        let bg_root = vault_root.clone();
+        let bg_db_path = db_path;
+        std::thread::spawn(move || {
+            if let Ok(mut bg_db) = VaultIndexDb::open(&bg_db_path) {
+                let _ = bg_db.scan_vault(&bg_root);
+            }
+        });
+    }
 
     let mut workspace = load_workspace_state(&vault_root);
     if workspace.open_tabs.is_empty() {
@@ -209,10 +235,86 @@ fn build_note_content(inner: &InnerState, rel: &str, content: String) -> NoteCon
 }
 
 #[tauri::command]
+fn init_workspace(state: State<'_, AppState>) -> Result<InitWorkspacePayload, String> {
+    let inner = state.inner.lock().map_err(|_| "State lock poisoned".to_string())?;
+    let vault_path = inner.vault_root.display().to_string();
+    let settings = SettingsPayload {
+        vault_root: vault_path.clone(),
+        vault_name: vault_display_name(&inner.vault_root),
+        workspace: inner.workspace.clone(),
+        themes: load_all_themes(&inner.vault_root),
+        plugins: inner.plugins.manifests(),
+    };
+    let tree = VaultTree {
+        folders: list_vault_folders(&inner.vault_root),
+        notes: inner.db.list_notes().map_err(|e| e.to_string())?,
+        bookmarks: inner.db.list_bookmarks().map_err(|e| e.to_string())?,
+    };
+    let tags = inner.db.get_tags_with_counts().unwrap_or_default();
+
+    let active_note_path = inner
+        .workspace
+        .active_tab
+        .clone()
+        .filter(|p| p != "__graphite_graph__");
+    let active_note_content = active_note_path.as_deref().and_then(|raw| {
+        let rel = safe_rel_path(raw).ok()?;
+        let content = fs::read_to_string(inner.vault_root.join(&rel)).ok()?;
+        Some(build_note_content(&inner, &rel, content))
+    });
+
+    let split_note_content = inner
+        .workspace
+        .split_tab
+        .as_deref()
+        .filter(|p| *p != "__graphite_graph__")
+        .and_then(|raw| {
+            let rel = safe_rel_path(raw).ok()?;
+            let content = fs::read_to_string(inner.vault_root.join(&rel)).ok()?;
+            Some(build_note_content(&inner, &rel, content))
+        });
+
+    let (backlinks, outgoing) = if let Some(ref rel) = active_note_path {
+        let linked = inner.db.get_backlinks(rel).unwrap_or_default();
+        let unlinked = inner.db.get_unlinked_mentions(rel).unwrap_or_default();
+        let raw_out = inner.db.get_outgoing_links(rel).unwrap_or_default();
+        let out = raw_out
+            .into_iter()
+            .map(|(target, is_embed)| OutgoingLink {
+                resolved_path: inner.db.resolve_wikilink(&target).ok().flatten(),
+                target,
+                is_embed,
+            })
+            .collect();
+        (BacklinksPayload { linked, unlinked }, out)
+    } else {
+        (
+            BacklinksPayload {
+                linked: Vec::new(),
+                unlinked: Vec::new(),
+            },
+            Vec::new(),
+        )
+    };
+
+    Ok(InitWorkspacePayload {
+        settings,
+        vault_path,
+        tree,
+        active_note_path,
+        active_note_content,
+        split_note_content,
+        tags,
+        backlinks,
+        outgoing,
+    })
+}
+
+#[tauri::command]
 fn open_vault(path: Option<String>, state: State<'_, AppState>) -> Result<VaultInfo, String> {
     let mut inner = state.inner.lock().map_err(|_| "State lock poisoned".to_string())?;
     if let Some(p) = path.filter(|s| !s.trim().is_empty()) {
-        let next = open_vault_state(PathBuf::from(p.trim()))?;
+        let next = open_vault_state(PathBuf::from(p.trim()), false)?;
         *inner = next;
     }
     Ok(build_vault_info(&inner))
@@ -557,7 +659,7 @@ fn open_daily_note(state: State<'_, AppState>) -> Result<NoteContent, String> {
 }
 
 fn main() {
-    let initial = open_vault_state(default_vault_path())
+    let initial = open_vault_state(default_vault_path(), true)
         .unwrap_or_else(|_| {
             let root = default_vault_path();
             InnerState {
@@ -574,6 +676,7 @@ fn main() {
             inner: Mutex::new(initial),
         })
         .invoke_handler(tauri::generate_handler![
+            init_workspace,
             open_vault,
             get_vault_tree,
             read_note,

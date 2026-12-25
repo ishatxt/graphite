@@ -1,7 +1,7 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject } from "react";
 import { defaultKeymap, history, historyKeymap } from "@codemirror/commands";
 import { markdown } from "@codemirror/lang-markdown";
-import { EditorState } from "@codemirror/state";
+import { EditorState, type Extension } from "@codemirror/state";
 import { EditorView, keymap } from "@codemirror/view";
 import {
   ArrowLeft,
@@ -17,6 +17,14 @@ import {
 import { livePreviewExtension } from "../lib/livePreview";
 import type { EditorMode, NoteContent } from "../types";
 
+export interface EditorPaneController {
+  flush: () => void;
+  evict: (path: string) => void;
+  rename: (oldPath: string, newPath: string) => void;
+  clear: () => void;
+  reload: (path: string, content: string) => void;
+}
+
 interface EditorPaneProps {
   note: NoteContent | null;
   mode: EditorMode;
@@ -25,6 +33,8 @@ interface EditorPaneProps {
   canGoBack: boolean;
   canGoForward: boolean;
   jumpLine: number | null;
+  liveBuffersRef: MutableRefObject<Map<string, string>>;
+  controllerRef?: MutableRefObject<EditorPaneController | null>;
   onJumpHandled: () => void;
   onBack: () => void;
   onForward: () => void;
@@ -32,16 +42,39 @@ interface EditorPaneProps {
   onToggleSplit: () => void;
   onToggleBookmark: () => void;
   onDelete: () => void;
-  onChangeContent: (path: string, content: string) => void;
+  onSaveNote: (path: string, content: string) => void;
+  onStatsChange: (path: string, words: number, chars: number) => void;
   onRenameTitle: (oldPath: string, newTitle: string) => void;
   onOpenLink: (target: string) => void;
   onFilterTag: (tag: string) => void;
+}
+
+interface CachedEditorState {
+  state: EditorState;
+  scrollTop: number;
+  fmBlock: string;
 }
 
 function splitFrontmatter(raw: string): { hasFm: boolean; fmBlock: string; body: string } {
   const m = raw.match(/^---\r?\n([\s\S]*?)\r?\n---\r?\n?/);
   if (!m) return { hasFm: false, fmBlock: "", body: raw };
   return { hasFm: true, fmBlock: m[0], body: raw.slice(m[0].length) };
+}
+
+function countWordsAndChars(text: string): { words: number; chars: number } {
+  const chars = text.length;
+  let words = 0;
+  let inWord = false;
+  for (let i = 0; i < chars; i++) {
+    const c = text.charCodeAt(i);
+    if (c === 32 || c === 9 || c === 10 || c === 13) {
+      inWord = false;
+    } else if (!inWord) {
+      inWord = true;
+      words++;
+    }
+  }
+  return { words, chars };
 }
 
 function renderInlineReading(
@@ -82,7 +115,7 @@ function renderInlineReading(
   });
 }
 
-function ReadingView({
+const ReadingView = memo(function ReadingView({
   body,
   onOpenLink,
   onFilterTag,
@@ -101,7 +134,6 @@ function ReadingView({
   while (i < lines.length) {
     const line = lines[i];
 
-    // Fenced code block
     if (line.trim().startsWith("```")) {
       const lang = line.trim().slice(3).trim() || "text";
       const codeLines: string[] = [];
@@ -134,7 +166,6 @@ function ReadingView({
       continue;
     }
 
-    // Callout
     const callout = line.match(/^>\s*\[!(\w+)\]\s*(.*)$/i);
     if (callout) {
       const kindRaw = callout[1].toLowerCase();
@@ -163,7 +194,6 @@ function ReadingView({
       continue;
     }
 
-    // Markdown table
     if (line.trim().startsWith("|") && i + 1 < lines.length && lines[i + 1].includes("---")) {
       const headers = line
         .split("|")
@@ -184,7 +214,11 @@ function ReadingView({
       blocks.push(
         <table key={`tbl-${startIdx}`} className="reading-table">
           <thead>
-            <tr>{headers.map((h, idx) => <th key={idx}>{h}</th>)}</tr>
+            <tr>
+              {headers.map((h, idx) => (
+                <th key={idx}>{h}</th>
+              ))}
+            </tr>
           </thead>
           <tbody>
             {rows.map((row, ri) => (
@@ -200,18 +234,14 @@ function ReadingView({
       continue;
     }
 
-    // Headings
     const hm = line.match(/^(#{1,6})\s+(.*)$/);
     if (hm) {
       const Tag = `h${hm[1].length}` as keyof JSX.IntrinsicElements;
-      blocks.push(
-        <Tag key={`h-${i}`}>{renderInlineReading(hm[2], onOpenLink, onFilterTag)}</Tag>,
-      );
+      blocks.push(<Tag key={`h-${i}`}>{renderInlineReading(hm[2], onOpenLink, onFilterTag)}</Tag>);
       i++;
       continue;
     }
 
-    // Task line
     const tm = line.match(/^\s*[-*]\s+\[([ xX])\]\s+(.*)$/);
     if (tm) {
       const checked = tm[1].toLowerCase() === "x";
@@ -233,7 +263,6 @@ function ReadingView({
       continue;
     }
 
-    // Bullet list item
     const bm = line.match(/^\s*[-*]\s+(.*)$/);
     if (bm) {
       blocks.push(
@@ -248,17 +277,15 @@ function ReadingView({
     if (line.trim() === "") {
       blocks.push(<div key={`sp-${i}`} style={{ height: 8 }} />);
     } else {
-      blocks.push(
-        <p key={`p-${i}`}>{renderInlineReading(line, onOpenLink, onFilterTag)}</p>,
-      );
+      blocks.push(<p key={`p-${i}`}>{renderInlineReading(line, onOpenLink, onFilterTag)}</p>);
     }
     i++;
   }
 
   return <div className="reading-view">{blocks}</div>;
-}
+});
 
-export function EditorPane({
+export const EditorPane = memo(function EditorPane({
   note,
   mode,
   readableLineLength,
@@ -266,6 +293,8 @@ export function EditorPane({
   canGoBack,
   canGoForward,
   jumpLine,
+  liveBuffersRef,
+  controllerRef,
   onJumpHandled,
   onBack,
   onForward,
@@ -273,64 +302,233 @@ export function EditorPane({
   onToggleSplit,
   onToggleBookmark,
   onDelete,
-  onChangeContent,
+  onSaveNote,
+  onStatsChange,
   onRenameTitle,
   onOpenLink,
   onFilterTag,
 }: EditorPaneProps) {
+  const scrollRef = useRef<HTMLDivElement>(null);
   const editorHostRef = useRef<HTMLDivElement>(null);
   const viewRef = useRef<EditorView | null>(null);
-  const noteRef = useRef(note);
-  noteRef.current = note;
+  const stateCacheRef = useRef<Map<string, CachedEditorState>>(new Map());
+  const activePathRef = useRef<string | null>(null);
+  const currentFmBlockRef = useRef("");
+  const pendingSaveRef = useRef<{ path: string; content: string } | null>(null);
+  const saveTimerRef = useRef<number | null>(null);
+  const statsTimerRef = useRef<number | null>(null);
+
   const openLinkRef = useRef(onOpenLink);
   openLinkRef.current = onOpenLink;
-  const changeRef = useRef(onChangeContent);
-  changeRef.current = onChangeContent;
+  const saveNoteRef = useRef(onSaveNote);
+  saveNoteRef.current = onSaveNote;
+  const statsRef = useRef(onStatsChange);
+  statsRef.current = onStatsChange;
+  const noteRef = useRef(note);
+  noteRef.current = note;
 
   const [propsOpen, setPropsOpen] = useState(true);
   const [menuOpen, setMenuOpen] = useState(false);
   const [titleDraft, setTitleDraft] = useState("");
+  const [readingRev, setReadingRev] = useState(0);
 
+  const flushPendingSave = useCallback(() => {
+    if (saveTimerRef.current !== null) {
+      window.clearTimeout(saveTimerRef.current);
+      saveTimerRef.current = null;
+    }
+    const pending = pendingSaveRef.current;
+    if (pending) {
+      pendingSaveRef.current = null;
+      saveNoteRef.current(pending.path, pending.content);
+    }
+  }, []);
+
+  const extensionsRef = useRef<Extension[] | null>(null);
+  if (extensionsRef.current === null) {
+    extensionsRef.current = [
+      history(),
+      keymap.of([...defaultKeymap, ...historyKeymap]),
+      markdown(),
+      EditorView.lineWrapping,
+      livePreviewExtension((target) => openLinkRef.current(target)),
+      EditorView.updateListener.of((update) => {
+        if (!update.docChanged) return;
+        const path = activePathRef.current;
+        if (!path) return;
+
+        const full = currentFmBlockRef.current + update.state.doc.toString();
+        liveBuffersRef.current.set(path, full);
+        pendingSaveRef.current = { path, content: full };
+
+        if (saveTimerRef.current !== null) window.clearTimeout(saveTimerRef.current);
+        saveTimerRef.current = window.setTimeout(() => {
+          saveTimerRef.current = null;
+          const p = pendingSaveRef.current;
+          if (!p) return;
+          pendingSaveRef.current = null;
+          saveNoteRef.current(p.path, p.content);
+        }, 250);
+
+        if (statsTimerRef.current !== null) window.clearTimeout(statsTimerRef.current);
+        statsTimerRef.current = window.setTimeout(() => {
+          statsTimerRef.current = null;
+          const { words, chars } = countWordsAndChars(full);
+          statsRef.current(path, words, chars);
+        }, 300);
+      }),
+    ];
+  }
+
+  // Mount a single persistent CodeMirror 6 EditorView for the lifetime of this pane
   useEffect(() => {
-    if (!note) return;
-    const stem = (note.path.split("/").pop() ?? note.path).replace(/\.md$/i, "");
-    setTitleDraft(stem);
-  }, [note?.path]);
-
-  // Mount / rebuild CodeMirror 6 instance per note path or mode switch
-  useEffect(() => {
-    if (!note || mode !== "live" || !editorHostRef.current) return;
-    const { body } = splitFrontmatter(note.content);
-
-    const state = EditorState.create({
-      doc: body,
-      extensions: [
-        history(),
-        keymap.of([...defaultKeymap, ...historyKeymap]),
-        markdown(),
-        EditorView.lineWrapping,
-        livePreviewExtension((target) => openLinkRef.current(target)),
-        EditorView.updateListener.of((update) => {
-          if (update.docChanged && noteRef.current) {
-            const { fmBlock } = splitFrontmatter(noteRef.current.content);
-            const nextFull = fmBlock + update.state.doc.toString();
-            changeRef.current(noteRef.current.path, nextFull);
-          }
-        }),
-      ],
-    });
-
+    if (!editorHostRef.current) return;
     const view = new EditorView({
-      state,
+      state: EditorState.create({ doc: "", extensions: extensionsRef.current! }),
       parent: editorHostRef.current,
     });
     viewRef.current = view;
 
     return () => {
+      if (statsTimerRef.current !== null) {
+        window.clearTimeout(statsTimerRef.current);
+        statsTimerRef.current = null;
+      }
+      flushPendingSave();
       view.destroy();
       viewRef.current = null;
     };
-  }, [note?.path, mode]);
+  }, [flushPendingSave]);
+
+  // Expose synchronous cache & flush controls to parent without causing React re-renders
+  useEffect(() => {
+    if (!controllerRef) return;
+    controllerRef.current = {
+      flush: flushPendingSave,
+      evict: (path: string) => {
+        stateCacheRef.current.delete(path);
+        if (pendingSaveRef.current?.path === path) {
+          if (saveTimerRef.current !== null) {
+            window.clearTimeout(saveTimerRef.current);
+            saveTimerRef.current = null;
+          }
+          pendingSaveRef.current = null;
+        }
+        if (activePathRef.current === path) {
+          activePathRef.current = null;
+        }
+      },
+      rename: (oldPath: string, newPath: string) => {
+        flushPendingSave();
+        const cached = stateCacheRef.current.get(oldPath);
+        if (cached) {
+          stateCacheRef.current.delete(oldPath);
+          stateCacheRef.current.set(newPath, cached);
+        }
+        if (activePathRef.current === oldPath) {
+          activePathRef.current = newPath;
+        }
+      },
+      clear: () => {
+        if (saveTimerRef.current !== null) {
+          window.clearTimeout(saveTimerRef.current);
+          saveTimerRef.current = null;
+        }
+        if (statsTimerRef.current !== null) {
+          window.clearTimeout(statsTimerRef.current);
+          statsTimerRef.current = null;
+        }
+        pendingSaveRef.current = null;
+        stateCacheRef.current.clear();
+        activePathRef.current = null;
+      },
+      reload: (path: string, content: string) => {
+        const { fmBlock, body } = splitFrontmatter(content);
+        liveBuffersRef.current.set(path, content);
+        const nextState = EditorState.create({ doc: body, extensions: extensionsRef.current! });
+        const prevScroll = stateCacheRef.current.get(path)?.scrollTop ?? 0;
+        stateCacheRef.current.set(path, { state: nextState, scrollTop: prevScroll, fmBlock });
+        if (activePathRef.current === path && viewRef.current) {
+          currentFmBlockRef.current = fmBlock;
+          viewRef.current.setState(nextState);
+        }
+        setReadingRev((v) => v + 1);
+      },
+    };
+    return () => {
+      controllerRef.current = null;
+    };
+  }, [controllerRef, flushPendingSave, liveBuffersRef]);
+
+  // Swap cached EditorState in < 3ms when switching tabs without destroying EditorView
+  useEffect(() => {
+    const view = viewRef.current;
+    if (!view) return;
+
+    const prevPath = activePathRef.current;
+    const nextPath = note?.path ?? null;
+
+    if (prevPath === nextPath) {
+      if (nextPath) {
+        const stem = (nextPath.split("/").pop() ?? nextPath).replace(/\.md$/i, "");
+        setTitleDraft(stem);
+      }
+      return;
+    }
+
+    if (prevPath) {
+      flushPendingSave();
+      stateCacheRef.current.set(prevPath, {
+        state: view.state,
+        scrollTop: scrollRef.current?.scrollTop ?? 0,
+        fmBlock: currentFmBlockRef.current,
+      });
+    }
+
+    activePathRef.current = nextPath;
+
+    if (!nextPath || !note) {
+      setTitleDraft("");
+      return;
+    }
+
+    const stem = (nextPath.split("/").pop() ?? nextPath).replace(/\.md$/i, "");
+    setTitleDraft(stem);
+
+    const cached = stateCacheRef.current.get(nextPath);
+    if (cached) {
+      currentFmBlockRef.current = cached.fmBlock;
+      view.setState(cached.state);
+      const targetScroll = cached.scrollTop;
+      if (scrollRef.current) scrollRef.current.scrollTop = targetScroll;
+      window.requestAnimationFrame(() => {
+        if (scrollRef.current && activePathRef.current === nextPath) {
+          scrollRef.current.scrollTop = targetScroll;
+        }
+      });
+    } else {
+      const raw = liveBuffersRef.current.get(nextPath) ?? note.content;
+      const { fmBlock, body } = splitFrontmatter(raw);
+      const nextState = EditorState.create({ doc: body, extensions: extensionsRef.current! });
+      stateCacheRef.current.set(nextPath, { state: nextState, scrollTop: 0, fmBlock });
+      currentFmBlockRef.current = fmBlock;
+      liveBuffersRef.current.set(nextPath, raw);
+      view.setState(nextState);
+      if (scrollRef.current) scrollRef.current.scrollTop = 0;
+    }
+  }, [flushPendingSave, liveBuffersRef, note]);
+
+  // Restore scroll position when toggling back to live mode
+  useEffect(() => {
+    if (mode !== "live" || !note) return;
+    const cached = stateCacheRef.current.get(note.path);
+    if (cached && scrollRef.current) {
+      const target = cached.scrollTop;
+      window.requestAnimationFrame(() => {
+        if (scrollRef.current) scrollRef.current.scrollTop = target;
+      });
+    }
+  }, [mode, note?.path]);
 
   // Jump to outline heading line
   useEffect(() => {
@@ -346,107 +544,149 @@ export function EditorPane({
     onJumpHandled();
   }, [jumpLine, onJumpHandled]);
 
-  if (!note) {
-    return (
-      <div className="pane">
-        <div className="empty-hint" style={{ marginTop: "28vh" }}>
-          Open a note from the sidebar or press <span className="kbd">Ctrl+O</span>
-        </div>
-      </div>
-    );
-  }
+  const handleToggleReadingTask = useCallback(
+    (lineIdx: number) => {
+      const curNote = noteRef.current;
+      if (!curNote) return;
+      const raw = liveBuffersRef.current.get(curNote.path) ?? curNote.content;
+      const { fmBlock, body } = splitFrontmatter(raw);
+      const lines = body.split("\n");
+      const target = lines[lineIdx];
+      if (!target) return;
+      lines[lineIdx] =
+        target.includes("[x]") || target.includes("[X]")
+          ? target.replace(/\[[xX]\]/, "[ ]")
+          : target.replace("[ ]", "[x]");
+      const nextFull = fmBlock + lines.join("\n");
+      liveBuffersRef.current.set(curNote.path, nextFull);
 
-  const slash = note.path.lastIndexOf("/");
-  const folderLabel = slash >= 0 ? note.path.slice(0, slash) : "";
-  const fileLabel = (slash >= 0 ? note.path.slice(slash + 1) : note.path).replace(/\.md$/i, "");
-  const { fmBlock, body } = splitFrontmatter(note.content);
-  const fmEntries = Object.entries(note.frontmatter);
+      const nextState = EditorState.create({
+        doc: lines.join("\n"),
+        extensions: extensionsRef.current!,
+      });
+      const prevScroll = stateCacheRef.current.get(curNote.path)?.scrollTop ?? 0;
+      stateCacheRef.current.set(curNote.path, {
+        state: nextState,
+        scrollTop: prevScroll,
+        fmBlock,
+      });
+      if (activePathRef.current === curNote.path && viewRef.current) {
+        currentFmBlockRef.current = fmBlock;
+        viewRef.current.setState(nextState);
+      }
+
+      saveNoteRef.current(curNote.path, nextFull);
+      const { words, chars } = countWordsAndChars(nextFull);
+      statsRef.current(curNote.path, words, chars);
+      setReadingRev((v) => v + 1);
+    },
+    [liveBuffersRef],
+  );
+
+  const slash = note ? note.path.lastIndexOf("/") : -1;
+  const folderLabel = note && slash >= 0 ? note.path.slice(0, slash) : "";
+  const fileLabel = note
+    ? (slash >= 0 ? note.path.slice(slash + 1) : note.path).replace(/\.md$/i, "")
+    : "";
+  const fmEntries = note ? Object.entries(note.frontmatter) : [];
+
+  const readingBody = useMemo(() => {
+    if (!note || mode !== "reading") return "";
+    const raw = liveBuffersRef.current.get(note.path) ?? note.content;
+    return splitFrontmatter(raw).body;
+    // readingRev forces refresh when a checkbox is toggled in reading view
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [note, mode, liveBuffersRef, readingRev]);
 
   const commitTitle = () => {
+    if (!note) return;
     const clean = titleDraft.trim();
     if (clean && clean !== fileLabel) {
+      flushPendingSave();
       onRenameTitle(note.path, clean);
     } else {
       setTitleDraft(fileLabel);
     }
   };
 
-  const handleToggleReadingTask = (lineIdx: number) => {
-    const lines = body.split("\n");
-    const target = lines[lineIdx];
-    if (!target) return;
-    lines[lineIdx] = target.includes("[x]") || target.includes("[X]")
-      ? target.replace(/\[[xX]\]/, "[ ]")
-      : target.replace("[ ]", "[x]");
-    onChangeContent(note.path, fmBlock + lines.join("\n"));
-  };
-
   return (
     <section className="pane">
-      <div className="breadcrumb-bar">
-        <div className="breadcrumb-left">
-          <button className="icon-btn" disabled={!canGoBack} title="Navigate back" onClick={onBack}>
-            <ArrowLeft size={14} strokeWidth={1.6} />
-          </button>
-          <button className="icon-btn" disabled={!canGoForward} title="Navigate forward" onClick={onForward}>
-            <ArrowRight size={14} strokeWidth={1.6} />
-          </button>
-          <div className="breadcrumb-path">
-            {folderLabel && (
-              <>
-                <span>{folderLabel.replace(/\//g, " / ")}</span>
-                <span style={{ color: "var(--text-faint)" }}>/</span>
-              </>
+      {note && (
+        <div className="breadcrumb-bar">
+          <div className="breadcrumb-left">
+            <button className="icon-btn" disabled={!canGoBack} title="Navigate back" onClick={onBack}>
+              <ArrowLeft size={14} strokeWidth={1.6} />
+            </button>
+            <button className="icon-btn" disabled={!canGoForward} title="Navigate forward" onClick={onForward}>
+              <ArrowRight size={14} strokeWidth={1.6} />
+            </button>
+            <div className="breadcrumb-path">
+              {folderLabel && (
+                <>
+                  <span>{folderLabel.replace(/\//g, " / ")}</span>
+                  <span style={{ color: "var(--text-faint)" }}>/</span>
+                </>
+              )}
+              <span className="breadcrumb-current">{fileLabel}</span>
+            </div>
+          </div>
+
+          <div className="breadcrumb-right" style={{ position: "relative" }}>
+            <button
+              className="icon-btn"
+              title={mode === "live" ? "Switch to Reading View (Ctrl+E)" : "Switch to Live Preview (Ctrl+E)"}
+              onClick={onToggleMode}
+            >
+              {mode === "live" ? <BookOpen size={15} strokeWidth={1.6} /> : <PenLine size={15} strokeWidth={1.6} />}
+            </button>
+            <button className="icon-btn" title="Split pane (Ctrl+\\)" onClick={onToggleSplit}>
+              <Columns2 size={15} strokeWidth={1.6} />
+            </button>
+            <button className="icon-btn" title="More options" onClick={() => setMenuOpen((v) => !v)}>
+              <MoreVertical size={15} strokeWidth={1.6} />
+            </button>
+            {menuOpen && (
+              <div
+                className="context-menu"
+                style={{ position: "absolute", top: 32, right: 0 }}
+                onMouseLeave={() => setMenuOpen(false)}
+              >
+                <button
+                  className="context-item"
+                  onClick={() => {
+                    onToggleBookmark();
+                    setMenuOpen(false);
+                  }}
+                >
+                  <Bookmark size={14} /> {isBookmarked ? "Remove bookmark" : "Bookmark note"}
+                </button>
+                <div className="context-sep" />
+                <button
+                  className="context-item danger"
+                  onClick={() => {
+                    onDelete();
+                    setMenuOpen(false);
+                  }}
+                >
+                  <Trash2 size={14} /> Delete note
+                </button>
+              </div>
             )}
-            <span className="breadcrumb-current">{fileLabel}</span>
           </div>
         </div>
+      )}
 
-        <div className="breadcrumb-right" style={{ position: "relative" }}>
-          <button
-            className="icon-btn"
-            title={mode === "live" ? "Switch to Reading View (Ctrl+E)" : "Switch to Live Preview (Ctrl+E)"}
-            onClick={onToggleMode}
-          >
-            {mode === "live" ? <BookOpen size={15} strokeWidth={1.6} /> : <PenLine size={15} strokeWidth={1.6} />}
-          </button>
-          <button className="icon-btn" title="Split pane (Ctrl+\\)" onClick={onToggleSplit}>
-            <Columns2 size={15} strokeWidth={1.6} />
-          </button>
-          <button className="icon-btn" title="More options" onClick={() => setMenuOpen((v) => !v)}>
-            <MoreVertical size={15} strokeWidth={1.6} />
-          </button>
-          {menuOpen && (
-            <div
-              className="context-menu"
-              style={{ position: "absolute", top: 32, right: 0 }}
-              onMouseLeave={() => setMenuOpen(false)}
-            >
-              <button
-                className="context-item"
-                onClick={() => {
-                  onToggleBookmark();
-                  setMenuOpen(false);
-                }}
-              >
-                <Bookmark size={14} /> {isBookmarked ? "Remove bookmark" : "Bookmark note"}
-              </button>
-              <div className="context-sep" />
-              <button
-                className="context-item danger"
-                onClick={() => {
-                  onDelete();
-                  setMenuOpen(false);
-                }}
-              >
-                <Trash2 size={14} /> Delete note
-              </button>
-            </div>
-          )}
+      {!note && (
+        <div className="empty-hint" style={{ marginTop: "28vh" }}>
+          Open a note from the sidebar or press <span className="kbd">Ctrl+O</span>
         </div>
-      </div>
+      )}
 
-      <div className="editor-scroll">
+      <div
+        className="editor-scroll"
+        ref={scrollRef}
+        style={{ display: note ? undefined : "none" }}
+      >
         <div className={`editor-column ${readableLineLength ? "readable" : ""}`}>
           <input
             className="inline-title"
@@ -461,7 +701,7 @@ export function EditorPane({
             spellCheck={false}
           />
 
-          {(fmEntries.length > 0 || note.tags.length > 0) && (
+          {note && (fmEntries.length > 0 || note.tags.length > 0) && (
             <div className="props-card">
               <div className="props-header" onClick={() => setPropsOpen((v) => !v)}>
                 <span className={`tree-chevron ${propsOpen ? "open" : ""}`}>
@@ -499,28 +739,30 @@ export function EditorPane({
             </div>
           )}
 
-          {mode === "live" ? (
-            <div ref={editorHostRef} />
-          ) : (
-            <ReadingView
-              body={body}
-              onOpenLink={onOpenLink}
-              onFilterTag={onFilterTag}
-              onToggleTask={handleToggleReadingTask}
-            />
-          )}
+          {/* Persistent CodeMirror host — never unmounted on tab switch or mode toggle */}
+          <div ref={editorHostRef} style={{ display: mode === "live" ? "block" : "none" }} />
 
-          {mode === "reading" && note.reading_badges.length > 0 && (
-            <div style={{ marginTop: 28, display: "flex", gap: 8, flexWrap: "wrap" }}>
-              {note.reading_badges.map((b, i) => (
-                <span key={i} className="count-badge">
-                  {b}
-                </span>
-              ))}
-            </div>
+          {note && mode === "reading" && (
+            <>
+              <ReadingView
+                body={readingBody}
+                onOpenLink={onOpenLink}
+                onFilterTag={onFilterTag}
+                onToggleTask={handleToggleReadingTask}
+              />
+              {note.reading_badges.length > 0 && (
+                <div style={{ marginTop: 28, display: "flex", gap: 8, flexWrap: "wrap" }}>
+                  {note.reading_badges.map((b, i) => (
+                    <span key={i} className="count-badge">
+                      {b}
+                    </span>
+                  ))}
+                </div>
+              )}
+            </>
           )}
         </div>
       </div>
     </section>
   );
-}
+});

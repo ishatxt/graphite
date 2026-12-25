@@ -1,3 +1,4 @@
+import { memo } from "react";
 import type { EditorMode } from "../types";
 
 interface StatusBarProps {
@@ -9,7 +10,7 @@ interface StatusBarProps {
   onToggleMode: () => void;
 }
 
-export function StatusBar({
+export const StatusBar = memo(function StatusBar({
   backlinkCount,
   wordCount,
   charCount,
@@ -47,4 +48,4 @@ export function StatusBar({
       </div>
     </footer>
   );
-}
+});
