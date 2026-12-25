@@ -40,6 +40,7 @@ jobs:
             libssl-dev \
             libgtk-3-dev \
             libfontconfig1-dev \
+            librsvg2-bin \
             pkg-config
 
       - name: Build graphite_app (release)
@@ -52,12 +53,15 @@ jobs:
           tar -czf graphite-linux-x86_64.tar.gz -C target/release graphite
 
           # Build AppDir for AppImage
-          mkdir -p AppDir/usr/bin AppDir/usr/share/applications AppDir/usr/share/icons/hicolor/scalable/apps
+          mkdir -p AppDir/usr/bin AppDir/usr/share/applications AppDir/usr/share/icons/hicolor/scalable/apps AppDir/usr/share/icons/hicolor/256x256/apps
           cp target/release/graphite AppDir/usr/bin/graphite
           chmod +x AppDir/usr/bin/graphite
 
           cp assets/graphite-logo.svg AppDir/graphite.svg
           cp assets/graphite-logo.svg AppDir/usr/share/icons/hicolor/scalable/apps/graphite.svg
+          rsvg-convert -w 256 -h 256 assets/graphite-logo.svg -o AppDir/graphite.png
+          cp AppDir/graphite.png AppDir/usr/share/icons/hicolor/256x256/apps/graphite.png
+          cp AppDir/graphite.png AppDir/.DirIcon
 
           cat > AppDir/graphite.desktop <<'EOF'
           [Desktop Entry]

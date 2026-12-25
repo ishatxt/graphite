@@ -384,9 +384,9 @@ impl GraphCanvasState {
             let highlighted = self.hovered_node.is_some_and(|h| a == h || b == h);
             let dimmed = self.hovered_node.is_some() && !highlighted;
             let color = if highlighted {
-                palette.accent_bright.linear_multiply(0.92)
+                palette.accent_bright.linear_multiply(0.92_f32)
             } else if dimmed {
-                base_edge_color.linear_multiply(0.20)
+                base_edge_color.linear_multiply(0.20_f32)
             } else {
                 base_edge_color
             };
@@ -427,7 +427,7 @@ impl GraphCanvasState {
             };
 
             if is_dimmed {
-                fill = fill.linear_multiply(0.20);
+                fill = fill.linear_multiply(0.20_f32);
             }
 
             if is_hovered || is_active {
@@ -477,13 +477,13 @@ impl GraphCanvasState {
 
             if self.zoom >= 0.55 || is_hovered || is_active || is_neighbor {
                 let label_color = if is_dimmed {
-                    palette.faint.linear_multiply(0.20)
+                    palette.faint.linear_multiply(0.20_f32)
                 } else if is_hovered || is_active {
                     palette.text
                 } else if is_neighbor {
                     palette.text_secondary
                 } else if n.is_tag {
-                    palette.accent_bright.linear_multiply(0.85)
+                    palette.accent_bright.linear_multiply(0.85_f32)
                 } else {
                     palette.muted
                 };
@@ -721,7 +721,7 @@ pub fn show_local_graph(
         painter.line_segment(
             [c, np],
             Stroke::new(
-                if hovered { 1.5 } else { 1.0 },
+                if hovered { 1.5_f32 } else { 1.0_f32 },
                 if hovered {
                     palette.accent_bright
                 } else {

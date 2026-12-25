@@ -315,7 +315,7 @@ fn append_inline_highlighted(
     let link_fmt = TextFormat {
         font_id: font.clone(),
         color: palette.accent_bright,
-        underline: Stroke::new(1.0_f32, palette.accent_bright.linear_multiply(0.85)),
+        underline: Stroke::new(1.0_f32, palette.accent_bright.linear_multiply(0.85_f32)),
         line_height: line_h,
         ..Default::default()
     };
@@ -706,7 +706,7 @@ pub fn render_reading_view(
                     let resolved = preview_lookup(target);
                     let card_resp = Frame::new()
                         .fill(palette.bg_secondary)
-                        .stroke(Stroke::new(1.0, palette.border))
+                        .stroke(Stroke::new(1.0_f32, palette.border))
                         .corner_radius(CornerRadius::same(6))
                         .inner_margin(Margin {
                             left: 16,
@@ -777,7 +777,7 @@ pub fn render_reading_view(
                 table_lines.push(lines[j]);
                 j += 1;
             }
-            render_gfm_table(ui, &table_lines.join("\n"), palette);
+            render_gfm_table(ui, &table_lines.join("\n"), i, palette);
             ui.add_space(8.0);
             i = j;
             continue;
@@ -922,7 +922,7 @@ pub fn render_reading_view(
                                     .color(badge_color),
                             )
                             .fill(palette.elevated)
-                            .stroke(Stroke::new(1.0_f32, badge_color.linear_multiply(0.45)))
+                            .stroke(Stroke::new(1.0_f32, badge_color.linear_multiply(0.45_f32)))
                             .corner_radius(CornerRadius::same(4)),
                         )
                         .on_hover_text("Click to cycle task state")
@@ -1228,7 +1228,7 @@ fn render_inline_line(
     action
 }
 
-fn render_gfm_table(ui: &mut Ui, table_md: &str, palette: &ResolvedPalette) {
+fn render_gfm_table(ui: &mut Ui, table_md: &str, block_line: usize, palette: &ResolvedPalette) {
     let mut rows: Vec<Vec<String>> = Vec::new();
     let mut cur_row: Vec<String> = Vec::new();
     let mut cur_cell = String::new();
@@ -1264,7 +1264,7 @@ fn render_gfm_table(ui: &mut Ui, table_md: &str, palette: &ResolvedPalette) {
         .corner_radius(CornerRadius::same(6))
         .inner_margin(Margin::same(8))
         .show(ui, |ui| {
-            egui::Grid::new(ui.id().with(table_md.len()))
+            egui::Grid::new(ui.id().with(("gfm_table", block_line)))
                 .striped(true)
                 .spacing([16.0, 6.0])
                 .show(ui, |ui| {

@@ -1841,7 +1841,7 @@ impl GraphiteApp {
                     for (s_idx, snippet) in snippets.into_iter().enumerate() {
                         let card_resp = Frame::new()
                             .fill(self.palette.bg_primary)
-                            .stroke(Stroke::new(1.0, self.palette.border))
+                            .stroke(Stroke::new(1.0_f32, self.palette.border))
                             .corner_radius(CornerRadius::same(6))
                             .inner_margin(Margin::same(8))
                             .show(ui, |ui| {
@@ -2153,7 +2153,7 @@ impl GraphiteApp {
                 for bl in &backlinks {
                     Frame::new()
                         .fill(self.palette.bg_primary)
-                        .stroke(Stroke::new(1.0, self.palette.border))
+                        .stroke(Stroke::new(1.0_f32, self.palette.border))
                         .corner_radius(CornerRadius::same(6))
                         .inner_margin(Margin::same(8))
                         .show(ui, |ui| {
@@ -3137,7 +3137,7 @@ impl GraphiteApp {
         if let Some(kind) = self.autocomplete_kind {
             Frame::new()
                 .fill(palette.bg_secondary)
-                .stroke(Stroke::new(1.0, palette.accent))
+                .stroke(Stroke::new(1.0_f32, palette.accent))
                 .corner_radius(CornerRadius::same(6))
                 .inner_margin(Margin::symmetric(8, 5))
                 .show(ui, |ui| {
@@ -4153,6 +4153,7 @@ fn now_secs() -> i64 {
 
 fn default_vault_path() -> PathBuf {
     std::env::var_os("HOME")
+        .or_else(|| std::env::var_os("USERPROFILE"))
         .map(|h| PathBuf::from(h).join("GraphiteVault"))
         .unwrap_or_else(|| PathBuf::from("GraphiteVault"))
 }

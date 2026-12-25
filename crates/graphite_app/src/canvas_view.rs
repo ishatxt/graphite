@@ -217,7 +217,7 @@ impl CanvasViewState {
             let edge_color = resolve_canvas_color(edge.color.as_deref())
                 .map(hex_to_color32)
                 .unwrap_or(palette.accent_bright);
-            let stroke = Stroke::new((1.5 * zoom.clamp(0.7, 1.4)).max(1.0), edge_color.linear_multiply(0.85));
+            let stroke = Stroke::new((1.5_f32 * zoom.clamp(0.7_f32, 1.4_f32)).max(1.0_f32), edge_color.linear_multiply(0.85_f32));
 
             let steps = 20;
             let mut prev = sample_bezier(p0, p1, p2, p3, 0.0);

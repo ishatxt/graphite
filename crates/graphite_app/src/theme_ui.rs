@@ -501,9 +501,9 @@ pub fn paint_graphite_logo(
     let outer = if highlighted {
         palette.accent_bright
     } else {
-        palette.accent_bright.linear_multiply(0.9)
+        palette.accent_bright.linear_multiply(0.9_f32)
     };
-    let inner = palette.accent.linear_multiply(0.85);
+    let inner = palette.accent.linear_multiply(0.85_f32);
 
     painter.add(Shape::closed_line(
         vec![top, tr, br, bot, bl, tl],
