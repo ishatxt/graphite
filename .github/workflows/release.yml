@@ -7,9 +7,9 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Release tag to publish (e.g. v0.1.0)'
+        description: 'Release tag to publish (e.g. v0.3.0)'
         required: false
-        default: 'v0.1.0'
+        default: 'v0.3.0'
         type: string
 
 permissions:
@@ -23,36 +23,49 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: app-ui/package-lock.json
+
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
 
       - name: Cache Cargo dependencies
         uses: Swatinem/rust-cache@v2
 
-      - name: Install system dependencies
+      - name: Install Linux Tauri v2 system dependencies
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            libxcb-render0-dev \
-            libxcb-shape0-dev \
-            libxcb-xfixes0-dev \
-            libxkbcommon-dev \
-            libssl-dev \
-            libgtk-3-dev \
-            libfontconfig1-dev \
+            libwebkit2gtk-4.1-dev \
+            libayatana-appindicator3-dev \
+            librsvg2-dev \
             librsvg2-bin \
+            libgtk-3-dev \
+            libssl-dev \
+            patchelf \
+            build-essential \
+            curl \
+            wget \
+            file \
             pkg-config
 
-      - name: Build graphite_app (release)
-        run: cargo build --release -p graphite_app
+      - name: Build app-ui frontend
+        run: |
+          npm --prefix app-ui install
+          npm --prefix app-ui run build
+
+      - name: Build graphite_app (Tauri v2 release)
+        run: cargo build --release -p graphite_app --features custom-protocol
 
       - name: Package tar.gz and AppImage
         run: |
           set -euo pipefail
-          # Package portable tarball (binary target name in crates/graphite_app/Cargo.toml is `graphite`)
           tar -czf graphite-linux-x86_64.tar.gz -C target/release graphite
 
-          # Build AppDir for AppImage
           mkdir -p AppDir/usr/bin AppDir/usr/share/applications AppDir/usr/share/icons/hicolor/scalable/apps AppDir/usr/share/icons/hicolor/256x256/apps
           cp target/release/graphite AppDir/usr/bin/graphite
           chmod +x AppDir/usr/bin/graphite
@@ -67,7 +80,7 @@ jobs:
           [Desktop Entry]
           Type=Application
           Name=Graphite
-          Comment=Local-first Markdown knowledge base forged in pure Rust
+          Comment=Local-first Markdown knowledge base forged in Rust and Tauri v2
           Exec=graphite
           Icon=graphite
           Terminal=false
@@ -103,14 +116,26 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: app-ui/package-lock.json
+
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
 
       - name: Cache Cargo dependencies
         uses: Swatinem/rust-cache@v2
 
-      - name: Build graphite_app (release)
-        run: cargo build --release -p graphite_app
+      - name: Build app-ui frontend
+        run: |
+          npm --prefix app-ui install
+          npm --prefix app-ui run build
+
+      - name: Build graphite_app (Tauri v2 release)
+        run: cargo build --release -p graphite_app --features custom-protocol
 
       - name: Package Windows zip
         shell: pwsh
@@ -131,14 +156,26 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: app-ui/package-lock.json
+
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
 
       - name: Cache Cargo dependencies
         uses: Swatinem/rust-cache@v2
 
-      - name: Build graphite_app (release)
-        run: cargo build --release -p graphite_app
+      - name: Build app-ui frontend
+        run: |
+          npm --prefix app-ui install
+          npm --prefix app-ui run build
+
+      - name: Build graphite_app (Tauri v2 release)
+        run: cargo build --release -p graphite_app --features custom-protocol
 
       - name: Package macOS tar.gz
         run: tar -czf graphite-macos-aarch64.tar.gz -C target/release graphite
