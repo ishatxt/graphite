@@ -149,47 +149,9 @@ jobs:
           path: graphite-windows-x86_64.zip
           if-no-files-found: error
 
-  build-macos:
-    name: Build macOS (aarch64)
-    runs-on: macos-latest
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-          cache: 'npm'
-          cache-dependency-path: app-ui/package-lock.json
-
-      - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@stable
-
-      - name: Cache Cargo dependencies
-        uses: Swatinem/rust-cache@v2
-
-      - name: Build app-ui frontend
-        run: |
-          npm --prefix app-ui install
-          npm --prefix app-ui run build
-
-      - name: Build graphite_app (Tauri v2 release)
-        run: cargo build --release -p graphite_app --features custom-protocol
-
-      - name: Package macOS tar.gz
-        run: tar -czf graphite-macos-aarch64.tar.gz -C target/release graphite
-
-      - name: Upload macOS artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: release-macos
-          path: graphite-macos-aarch64.tar.gz
-          if-no-files-found: error
-
   publish:
     name: Publish GitHub Release
-    needs: [build-linux, build-windows, build-macos]
+    needs: [build-linux, build-windows]
     runs-on: ubuntu-latest
     permissions:
       contents: write
