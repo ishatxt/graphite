@@ -1,0 +1,8 @@
+{
+  "name": "Graphite ",
+  "description": "Local-first Markdown knowledge base with Live Preview, bidirectional wikilinks, infinite JSON Canvas, force-directed graph, KaTeX, Mermaid, and Rust/Tauri v2 desktop scaffold.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
