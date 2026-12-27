@@ -1,9 +1,26 @@
-import { CalendarDays, GitFork, Search, Settings, Terminal } from "lucide-react";
+import {
+  CalendarDays,
+  FileCode2,
+  GitFork,
+  LayoutGrid,
+  Search,
+  Settings,
+  Table2,
+  Terminal,
+} from "lucide-react";
 
 interface RibbonProps {
   graphActive: boolean;
+  tableActive: boolean;
+  canvasActive: boolean;
+  canvasEnabled: boolean;
+  tableEnabled: boolean;
+  templatesEnabled: boolean;
   onQuickSwitcher: () => void;
   onOpenGraph: () => void;
+  onOpenCanvas: () => void;
+  onOpenTable: () => void;
+  onInsertTemplate: () => void;
   onOpenDaily: () => void;
   onCommandPalette: () => void;
   onSwitchVault: () => void;
@@ -42,8 +59,16 @@ export function GraphiteLogo({ size = 18 }: { size?: number }) {
 
 export function Ribbon({
   graphActive,
+  tableActive,
+  canvasActive,
+  canvasEnabled,
+  tableEnabled,
+  templatesEnabled,
   onQuickSwitcher,
   onOpenGraph,
+  onOpenCanvas,
+  onOpenTable,
+  onInsertTemplate,
   onOpenDaily,
   onCommandPalette,
   onSwitchVault,
@@ -62,9 +87,36 @@ export function Ribbon({
         >
           <GitFork size={18} strokeWidth={1.5} />
         </button>
+        {canvasEnabled && (
+          <button
+            className={`ribbon-btn ${canvasActive ? "active" : ""}`}
+            title="New or open Canvas board"
+            onClick={onOpenCanvas}
+          >
+            <LayoutGrid size={18} strokeWidth={1.5} />
+          </button>
+        )}
+        {tableEnabled && (
+          <button
+            className={`ribbon-btn ${tableActive ? "active" : ""}`}
+            title="Vault Table view"
+            onClick={onOpenTable}
+          >
+            <Table2 size={18} strokeWidth={1.5} />
+          </button>
+        )}
         <button className="ribbon-btn" title="Open today's daily note" onClick={onOpenDaily}>
           <CalendarDays size={18} strokeWidth={1.5} />
         </button>
+        {templatesEnabled && (
+          <button
+            className="ribbon-btn"
+            title="Insert template (Ctrl+P)"
+            onClick={onInsertTemplate}
+          >
+            <FileCode2 size={18} strokeWidth={1.5} />
+          </button>
+        )}
         <button className="ribbon-btn" title="Command palette (Ctrl+P)" onClick={onCommandPalette}>
           <Terminal size={18} strokeWidth={1.5} />
         </button>

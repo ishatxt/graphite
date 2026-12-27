@@ -1,4 +1,4 @@
-import { lazy, memo, Suspense } from "react";
+import { lazy, memo, Suspense, useEffect, useState } from "react";
 import { ArrowUpRight, GitFork, Hash, Link2, ListTree } from "lucide-react";
 import type {
   BacklinkHit,
@@ -10,6 +10,8 @@ import type {
   TagCount,
   UnlinkedMention,
 } from "../types";
+
+const BACKLINK_PAGE_SIZE = 80;
 
 const LazyGraphView = lazy(() =>
   import("./GraphView").then((m) => ({ default: m.GraphView })),
@@ -93,6 +95,14 @@ export const RightSidebar = memo(function RightSidebar({
   onFilterTag,
   onJumpHeading,
 }: RightSidebarProps) {
+  const [linkedLimit, setLinkedLimit] = useState(BACKLINK_PAGE_SIZE);
+  const [unlinkedLimit, setUnlinkedLimit] = useState(BACKLINK_PAGE_SIZE);
+
+  useEffect(() => {
+    setLinkedLimit(BACKLINK_PAGE_SIZE);
+    setUnlinkedLimit(BACKLINK_PAGE_SIZE);
+  }, [activeNotePath]);
+
   return (
     <aside className="sidebar sidebar-right" style={{ width }}>
       <div className="sidebar-tabs">
@@ -142,9 +152,20 @@ export const RightSidebar = memo(function RightSidebar({
           {backlinks.linked.length === 0 ? (
             <div className="empty-hint">No linked mentions yet.</div>
           ) : (
-            backlinks.linked.map((bl) => (
-              <BacklinkRow key={`${bl.source_path}-${bl.is_embed}`} bl={bl} onOpen={onOpenNote} />
-            ))
+            <>
+              {backlinks.linked.slice(0, linkedLimit).map((bl) => (
+                <BacklinkRow key={`${bl.source_path}-${bl.is_embed}`} bl={bl} onOpen={onOpenNote} />
+              ))}
+              {backlinks.linked.length > linkedLimit && (
+                <button
+                  className="btn"
+                  style={{ width: "100%", justifyContent: "center", marginTop: 4 }}
+                  onClick={() => setLinkedLimit((n) => n + BACKLINK_PAGE_SIZE)}
+                >
+                  Load more ({backlinks.linked.length - linkedLimit} remaining)
+                </button>
+              )}
+            </>
           )}
 
           <div className="sidebar-toolbar" style={{ paddingLeft: 2, paddingRight: 2, marginTop: 10 }}>
@@ -154,15 +175,26 @@ export const RightSidebar = memo(function RightSidebar({
           {backlinks.unlinked.length === 0 ? (
             <div className="empty-hint">No unlinked mentions.</div>
           ) : (
-            backlinks.unlinked.map((um) => (
-              <UnlinkedMentionRow
-                key={um.source_path}
-                um={um}
-                targetTitle={activeNoteTitle}
-                onOpen={onOpenNote}
-                onLink={onLinkMention}
-              />
-            ))
+            <>
+              {backlinks.unlinked.slice(0, unlinkedLimit).map((um) => (
+                <UnlinkedMentionRow
+                  key={um.source_path}
+                  um={um}
+                  targetTitle={activeNoteTitle}
+                  onOpen={onOpenNote}
+                  onLink={onLinkMention}
+                />
+              ))}
+              {backlinks.unlinked.length > unlinkedLimit && (
+                <button
+                  className="btn"
+                  style={{ width: "100%", justifyContent: "center", marginTop: 4 }}
+                  onClick={() => setUnlinkedLimit((n) => n + BACKLINK_PAGE_SIZE)}
+                >
+                  Load more ({backlinks.unlinked.length - unlinkedLimit} remaining)
+                </button>
+              )}
+            </>
           )}
         </div>
       )}

@@ -8,19 +8,28 @@ import { StatusBar } from "./components/StatusBar";
 import { TopTabBar } from "./components/TopTabBar";
 import { api } from "./lib/ipc";
 import {
+  CANVAS_TAB_PREFIX,
   GRAPH_TAB_ID,
+  TABLE_TAB_ID,
+  canvasPathFromTab,
+  isCanvasTab,
+  isSpecialTab,
   themeNameToSlug,
   type BacklinksPayload,
+  type BookmarkEntry,
+  type CssSnippetInfo,
   type EditorMode,
   type GraphData,
   type LeftTab,
   type ModalMode,
   type NoteContent,
   type OutgoingLink,
+  type PluginCommand,
   type PluginManifest,
   type RightTab,
   type SearchHit,
   type TagCount,
+  type TemplateEntry,
   type VaultTree,
   type WorkspaceState,
 } from "./types";
@@ -30,6 +39,12 @@ const LazyGraphView = lazy(() =>
 );
 const LazySettingsModal = lazy(() =>
   import("./components/SettingsModal").then((m) => ({ default: m.SettingsModal })),
+);
+const LazyCanvasView = lazy(() =>
+  import("./components/CanvasView").then((m) => ({ default: m.CanvasView })),
+);
+const LazyTableView = lazy(() =>
+  import("./components/TableView").then((m) => ({ default: m.TableView })),
 );
 
 const DEFAULT_WS: WorkspaceState = {
@@ -66,6 +81,13 @@ export function App() {
   const [history, setHistory] = useState<string[]>([]);
   const [historyIdx, setHistoryIdx] = useState(-1);
   const [jumpLine, setJumpLine] = useState<number | null>(null);
+  const [jumpHeading, setJumpHeading] = useState<string | null>(null);
+
+  const [bookmarksV2, setBookmarksV2] = useState<BookmarkEntry[]>([]);
+  const [cssSnippets, setCssSnippets] = useState<CssSnippetInfo[]>([]);
+  const [pluginCommands, setPluginCommands] = useState<PluginCommand[]>([]);
+  const [templates, setTemplates] = useState<TemplateEntry[]>([]);
+  const [notice, setNotice] = useState<string | null>(null);
 
   const [searchQuery, setSearchQuery] = useState("");
   const [searchHits, setSearchHits] = useState<SearchHit[]>([]);
@@ -80,15 +102,37 @@ export function App() {
   const mainEditorRef = useRef<EditorPaneController | null>(null);
   const splitEditorRef = useRef<EditorPaneController | null>(null);
   const inFlightSavesRef = useRef(0);
+  const noticeTimerRef = useRef<number | null>(null);
   const dragRef = useRef<{ side: "left" | "right"; startX: number; startW: number } | null>(null);
 
   const activeTab = workspace.active_tab;
-  const activeNotePath = activeTab && activeTab !== GRAPH_TAB_ID ? activeTab : null;
+  const activeNotePath = activeTab && !isSpecialTab(activeTab) ? activeTab : null;
   const activeNote = activeNotePath ? notesCache[activeNotePath] ?? null : null;
   const splitNote =
-    workspace.split_tab && workspace.split_tab !== GRAPH_TAB_ID
+    workspace.split_tab && !isSpecialTab(workspace.split_tab)
       ? notesCache[workspace.split_tab] ?? null
       : null;
+
+  const canvasEnabled = useMemo(
+    () => plugins.some((p) => p.id === "canvas" && p.enabled),
+    [plugins],
+  );
+  const tableEnabled = useMemo(
+    () => plugins.some((p) => p.id === "table-view" && p.enabled),
+    [plugins],
+  );
+  const templatesEnabled = useMemo(
+    () => plugins.some((p) => p.id === "templates" && p.enabled),
+    [plugins],
+  );
+  const hoverPreviewEnabled = useMemo(
+    () => plugins.some((p) => p.id === "hover-preview" && p.enabled),
+    [plugins],
+  );
+  const cssSnippetsEnabled = useMemo(
+    () => plugins.some((p) => p.id === "css-snippets" && p.enabled),
+    [plugins],
+  );
 
   const activeNotePathRef = useRef(activeNotePath);
   activeNotePathRef.current = activeNotePath;
@@ -115,12 +159,61 @@ export function App() {
     }
   }, [workspace.active_theme, workspace.font_size, workspace.accent_override]);
 
+  // Inject enabled custom CSS snippets live into a single managed <style> tag
+  useEffect(() => {
+    const id = "graphite-css-snippets";
+    let el = document.getElementById(id) as HTMLStyleElement | null;
+    if (!cssSnippetsEnabled) {
+      if (el) el.textContent = "";
+      return;
+    }
+    const combined = cssSnippets
+      .filter((s) => s.enabled && s.content.trim().length > 0)
+      .map((s) => `/* snippet: ${s.name} */\n${s.content}`)
+      .join("\n\n");
+    if (!combined) {
+      if (el) el.textContent = "";
+      return;
+    }
+    if (!el) {
+      el = document.createElement("style");
+      el.id = id;
+      document.head.appendChild(el);
+    }
+    el.textContent = combined;
+  }, [cssSnippets, cssSnippetsEnabled]);
+
+  useEffect(() => {
+    return () => {
+      if (noticeTimerRef.current !== null) {
+        window.clearTimeout(noticeTimerRef.current);
+      }
+    };
+  }, []);
+
+  const showNotice = useCallback((msg: string) => {
+    setNotice(msg);
+    if (noticeTimerRef.current !== null) {
+      window.clearTimeout(noticeTimerRef.current);
+    }
+    noticeTimerRef.current = window.setTimeout(() => {
+      noticeTimerRef.current = null;
+      setNotice(null);
+    }, 2600);
+  }, []);
+
   const refreshMetadata = useCallback(async (notePath: string | null) => {
     try {
-      const [t, tg, gd] = await Promise.all([api.getVaultTree(), api.getTags(), api.getGraphData()]);
+      const [t, tg, gd, bm] = await Promise.all([
+        api.getVaultTree(),
+        api.getTags(),
+        api.getGraphData(),
+        api.listBookmarksV2(),
+      ]);
       setTree(t);
       setTags(tg);
       setGraphData(gd);
+      setBookmarksV2(bm);
       if (notePath) {
         const [bl, out] = await Promise.all([api.getBacklinks(notePath), api.getOutgoingLinks(notePath)]);
         setBacklinks(bl);
@@ -153,7 +246,8 @@ export function App() {
 
   const openNote = useCallback(
     async (path: string, pushHistory = true) => {
-      if (path !== GRAPH_TAB_ID) {
+      const special = isSpecialTab(path);
+      if (!special) {
         let note = notesCacheRef.current[path];
         if (!note) {
           try {
@@ -170,7 +264,7 @@ export function App() {
         api.saveSettings(next).catch(() => {});
         return next;
       });
-      if (pushHistory && path !== GRAPH_TAB_ID) {
+      if (pushHistory && !special) {
         const curIdx = historyIdxRef.current;
         const base = historyRef.current.slice(0, curIdx + 1);
         if (base[base.length - 1] !== path) {
@@ -179,7 +273,7 @@ export function App() {
           setHistoryIdx(next.length - 1);
         }
       }
-      refreshMetadata(path === GRAPH_TAB_ID ? null : path);
+      refreshMetadata(special ? null : path);
     },
     [loadNote, refreshMetadata],
   );
@@ -214,9 +308,13 @@ export function App() {
         }
         setNotesCache(nextCache);
 
-        // Defer graph fetch until after first paint so startup is instantaneous
+        // Defer graph + secondary plugin data fetch until after first paint so startup is instantaneous
         window.requestAnimationFrame(() => {
           api.getGraphData().then(setGraphData).catch(() => {});
+          api.listBookmarksV2().then(setBookmarksV2).catch(() => {});
+          api.listCssSnippets().then(setCssSnippets).catch(() => {});
+          api.listPluginCommands().then(setPluginCommands).catch(() => {});
+          api.listTemplates().then(setTemplates).catch(() => {});
         });
       })
       .catch(() => {});
@@ -369,7 +467,7 @@ export function App() {
       const info = await api.getSettings();
       setWorkspace(info.workspace);
       await refreshMetadata(
-        info.workspace.active_tab && info.workspace.active_tab !== GRAPH_TAB_ID
+        info.workspace.active_tab && !isSpecialTab(info.workspace.active_tab)
           ? info.workspace.active_tab
           : null,
       );
@@ -390,18 +488,56 @@ export function App() {
   }, []);
 
   const handleOpenOrCreateLink = useCallback(
-    async (target: string) => {
-      const resolved = await api.resolveLink(target);
+    async (rawTarget: string) => {
+      const hashIdx = rawTarget.indexOf("#");
+      const noteTarget = (hashIdx >= 0 ? rawTarget.slice(0, hashIdx) : rawTarget).trim();
+      const headingTarget = hashIdx >= 0 ? rawTarget.slice(hashIdx + 1).trim() || null : null;
+
+      if (!noteTarget && headingTarget) {
+        setMode("live");
+        setJumpHeading(headingTarget);
+        return;
+      }
+      if (!noteTarget) return;
+
+      const resolved = await api.resolveLink(noteTarget);
       if (resolved) {
         await openNote(resolved);
       } else {
-        const created = await api.createNote(`${target}.md`);
+        const created = await api.createNote(`${noteTarget}.md`);
         liveBuffersRef.current.set(created.path, created.content);
         setNotesCache((prev) => ({ ...prev, [created.path]: created }));
         await openNote(created.path);
       }
+      if (headingTarget) {
+        setMode("live");
+        setJumpHeading(headingTarget);
+      }
     },
     [openNote],
+  );
+
+  const handleResolvePreview = useCallback(
+    async (rawTarget: string): Promise<{ title: string; snippet: string } | null> => {
+      try {
+        const hashIdx = rawTarget.indexOf("#");
+        const noteTarget = (hashIdx >= 0 ? rawTarget.slice(0, hashIdx) : rawTarget).trim();
+        if (!noteTarget) return null;
+        const resolved = await api.resolveLink(noteTarget);
+        if (!resolved) return null;
+        let note = notesCacheRef.current[resolved];
+        if (!note) {
+          note = await api.readNote(resolved);
+        }
+        const raw = liveBuffersRef.current.get(resolved) ?? note.content;
+        const stripped = raw.replace(/^---[\s\S]*?---\s*/, "").trim();
+        const snippet = stripped.slice(0, 260) || "(Empty note)";
+        return { title: note.title, snippet };
+      } catch {
+        return null;
+      }
+    },
+    [],
   );
 
   const handleSwitchVault = useCallback(async () => {
@@ -419,13 +555,16 @@ export function App() {
     setWorkspace(info.workspace);
     setPlugins(info.plugins);
     setNotesCache({});
-    await refreshMetadata(
-      info.workspace.active_tab && info.workspace.active_tab !== GRAPH_TAB_ID
+    const activeAfterSwitch =
+      info.workspace.active_tab && !isSpecialTab(info.workspace.active_tab)
         ? info.workspace.active_tab
-        : null,
-    );
-    if (info.workspace.active_tab && info.workspace.active_tab !== GRAPH_TAB_ID) {
-      const loaded = await loadNote(info.workspace.active_tab);
+        : null;
+    await refreshMetadata(activeAfterSwitch);
+    api.listCssSnippets().then(setCssSnippets).catch(() => {});
+    api.listPluginCommands().then(setPluginCommands).catch(() => {});
+    api.listTemplates().then(setTemplates).catch(() => {});
+    if (activeAfterSwitch) {
+      const loaded = await loadNote(activeAfterSwitch);
       setActiveStats({ words: loaded.word_count, chars: loaded.char_count });
     }
   }, [loadNote, refreshMetadata]);
@@ -469,11 +608,58 @@ export function App() {
   const handleToggleMode = useCallback(() => setMode((m) => (m === "live" ? "reading" : "live")), []);
   const handleToggleReadable = useCallback(() => setReadable((v) => !v), []);
   const handleJumpHandled = useCallback(() => setJumpLine(null), []);
+  const handleJumpHeadingHandled = useCallback(() => setJumpHeading(null), []);
   const handleCloseModal = useCallback(() => setModal("none"), []);
   const handleOpenQuickSwitcher = useCallback(() => setModal("quick-switcher"), []);
   const handleOpenCommandPalette = useCallback(() => setModal("command-palette"), []);
   const handleOpenSettings = useCallback(() => setModal("settings"), []);
   const handleOpenGraphTab = useCallback(() => openNote(GRAPH_TAB_ID, false), [openNote]);
+  const handleOpenTable = useCallback(() => openNote(TABLE_TAB_ID, false), [openNote]);
+  const handleOpenCanvas = useCallback(async () => {
+    try {
+      const canvases = await api.listCanvases();
+      const target = canvases[0] ?? (await api.createCanvas("Board.canvas"));
+      await openNote(`${CANVAS_TAB_PREFIX}${target}`, false);
+    } catch {
+      showNotice("Could not open canvas");
+    }
+  }, [openNote, showNotice]);
+  const handleApplyTemplateEntry = useCallback(
+    async (tpl: TemplateEntry) => {
+      const path = activeNotePathRef.current;
+      const title = path ? notesCacheRef.current[path]?.title : undefined;
+      try {
+        const rendered = await api.applyTemplate(tpl.path, title);
+        if (!path) {
+          const created = await api.createNote(`${tpl.name}.md`, rendered);
+          liveBuffersRef.current.set(created.path, created.content);
+          setNotesCache((prev) => ({ ...prev, [created.path]: created }));
+          await openNote(created.path);
+          showNotice(`Created from template: ${tpl.name}`);
+          return;
+        }
+        setMode("live");
+        mainEditorRef.current?.insertSnippet(rendered);
+        showNotice(`Inserted template: ${tpl.name}`);
+      } catch {
+        showNotice("Failed to insert template");
+      }
+    },
+    [openNote, showNotice],
+  );
+  const handleInsertTemplate = useCallback(async () => {
+    try {
+      const list = await api.listTemplates();
+      setTemplates(list);
+      if (list.length === 0) {
+        showNotice("No templates in templates/");
+        return;
+      }
+      await handleApplyTemplateEntry(list[0]);
+    } catch {
+      showNotice("Failed to load templates");
+    }
+  }, [handleApplyTemplateEntry, showNotice]);
   const handleCloseSplit = useCallback(() => updateWorkspace({ split_tab: null }), [updateWorkspace]);
   const handleNoop = useCallback(() => {}, []);
 
@@ -548,10 +734,80 @@ export function App() {
     setJumpLine(line);
   }, []);
 
+  const handleToggleBookmarkItem = useCallback(
+    async (itemType: string, value: string, label?: string) => {
+      try {
+        const next = await api.toggleBookmarkItem(itemType, value, label);
+        setBookmarksV2(next);
+        if (itemType === "note") {
+          const t = await api.getVaultTree();
+          setTree(t);
+        }
+      } catch {
+        // ignore in standalone preview
+      }
+    },
+    [],
+  );
+
+  const handleToggleCssSnippet = useCallback(
+    async (name: string, enabled: boolean) => {
+      try {
+        const next = await api.toggleCssSnippet(name, enabled);
+        setCssSnippets(next);
+        showNotice(`${name} ${enabled ? "enabled" : "disabled"}`);
+      } catch {
+        showNotice("Failed to update snippet");
+      }
+    },
+    [showNotice],
+  );
+
+  const handleRestoreSnapshot = useCallback(
+    async (snapshotId: string) => {
+      try {
+        const restored = await api.restoreSnapshot(snapshotId);
+        liveBuffersRef.current.set(restored.path, restored.content);
+        mainEditorRef.current?.reload(restored.path, restored.content);
+        splitEditorRef.current?.reload(restored.path, restored.content);
+        setNotesCache((prev) => ({ ...prev, [restored.path]: restored }));
+        if (activeNotePathRef.current === restored.path) {
+          setActiveStats({ words: restored.word_count, chars: restored.char_count });
+        }
+        await refreshMetadata(activeNotePathRef.current);
+        showNotice(`Restored ${restored.title}`);
+      } catch {
+        showNotice("Failed to restore snapshot");
+      }
+    },
+    [refreshMetadata, showNotice],
+  );
+
   const handleTogglePlugin = useCallback(async (pid: string, val: boolean) => {
     const next = await api.togglePlugin(pid, val);
     setPlugins(next);
+    api.listPluginCommands().then(setPluginCommands).catch(() => {});
   }, []);
+
+  const handleRunPluginCommand = useCallback(
+    async (cmd: PluginCommand) => {
+      const path = activeNotePathRef.current;
+      const content = path ? (liveBuffersRef.current.get(path) ?? notesCacheRef.current[path]?.content ?? null) : null;
+      try {
+        const out = await api.runPluginCommand(cmd.plugin_id, cmd.id, path, content);
+        if (out.append_snippet && path) {
+          setMode("live");
+          mainEditorRef.current?.insertSnippet(out.append_snippet);
+        }
+        if (out.status_notice) {
+          showNotice(out.status_notice);
+        }
+      } catch {
+        showNotice("Command failed");
+      }
+    },
+    [showNotice],
+  );
 
   // Global keyboard shortcuts
   useEffect(() => {
@@ -604,8 +860,8 @@ export function App() {
     return () => window.removeEventListener("keydown", onKey);
   }, [handleCloseTab, handleCreateNote, handleToggleSplit, openNote, updateWorkspace]);
 
-  const commands: CommandItem[] = useMemo(
-    () => [
+  const commands: CommandItem[] = useMemo(() => {
+    const items: CommandItem[] = [
       { id: "new-note", label: "New note", hotkey: "Ctrl+N", run: () => handleCreateNote() },
       { id: "quick-switcher", label: "Open quick switcher", hotkey: "Ctrl+O", run: () => setModal("quick-switcher") },
       { id: "daily", label: "Open today's daily note", run: () => handleOpenDaily() },
@@ -614,9 +870,48 @@ export function App() {
       { id: "split", label: "Toggle split pane", hotkey: "Ctrl+\\", run: () => handleToggleSplit() },
       { id: "settings", label: "Open Settings", hotkey: "Ctrl+,", run: () => setModal("settings") },
       { id: "switch-vault", label: "Switch vault folder…", run: () => handleSwitchVault() },
-    ],
-    [handleCreateNote, handleOpenDaily, handleSwitchVault, handleToggleSplit, openNote],
-  );
+    ];
+    if (canvasEnabled) {
+      items.push({ id: "open-canvas", label: "Open Infinite Canvas", group: "View", run: () => handleOpenCanvas() });
+    }
+    if (tableEnabled) {
+      items.push({ id: "open-table", label: "Open Database Table View", group: "View", run: () => handleOpenTable() });
+    }
+    if (templatesEnabled) {
+      for (const tpl of templates) {
+        items.push({
+          id: `tpl:${tpl.path}`,
+          label: `Insert template: ${tpl.name}`,
+          group: "Template",
+          run: () => handleApplyTemplateEntry(tpl),
+        });
+      }
+    }
+    for (const cmd of pluginCommands) {
+      items.push({
+        id: `plugin:${cmd.plugin_id}:${cmd.id}`,
+        label: cmd.label,
+        group: "Plugin",
+        run: () => handleRunPluginCommand(cmd),
+      });
+    }
+    return items;
+  }, [
+    canvasEnabled,
+    handleApplyTemplateEntry,
+    handleCreateNote,
+    handleOpenCanvas,
+    handleOpenDaily,
+    handleOpenTable,
+    handleRunPluginCommand,
+    handleSwitchVault,
+    handleToggleSplit,
+    openNote,
+    pluginCommands,
+    tableEnabled,
+    templates,
+    templatesEnabled,
+  ]);
 
   const emptyHeadings = useMemo(() => [], []);
 
@@ -639,8 +934,16 @@ export function App() {
       <div className="workspace-body">
         <Ribbon
           graphActive={activeTab === GRAPH_TAB_ID}
+          tableActive={activeTab === TABLE_TAB_ID}
+          canvasActive={isCanvasTab(activeTab)}
+          canvasEnabled={canvasEnabled}
+          tableEnabled={tableEnabled}
+          templatesEnabled={templatesEnabled}
           onQuickSwitcher={handleOpenQuickSwitcher}
           onOpenGraph={handleOpenGraphTab}
+          onOpenCanvas={handleOpenCanvas}
+          onOpenTable={handleOpenTable}
+          onInsertTemplate={handleInsertTemplate}
           onOpenDaily={handleOpenDaily}
           onCommandPalette={handleOpenCommandPalette}
           onSwitchVault={handleSwitchVault}
@@ -655,7 +958,7 @@ export function App() {
               vaultName={vaultName}
               folders={tree.folders}
               notes={tree.notes}
-              bookmarks={tree.bookmarks}
+              bookmarksV2={bookmarksV2}
               activeNotePath={activeNotePath}
               searchQuery={searchQuery}
               searchHits={searchHits}
@@ -667,6 +970,7 @@ export function App() {
               onCreateFolder={handleCreateFolder}
               onRenameNote={handleRenameNote}
               onDeleteItem={handleDeleteItem}
+              onToggleBookmarkItem={handleToggleBookmarkItem}
               onSwitchVault={handleSwitchVault}
             />
             <div
@@ -688,6 +992,19 @@ export function App() {
                 onOpenNote={handleOpenNoteDirect}
               />
             </Suspense>
+          ) : activeTab === TABLE_TAB_ID ? (
+            <Suspense fallback={null}>
+              <LazyTableView tags={tags} onOpenNote={handleOpenNoteDirect} />
+            </Suspense>
+          ) : activeTab && isCanvasTab(activeTab) ? (
+            <Suspense fallback={null}>
+              <LazyCanvasView
+                relPath={canvasPathFromTab(activeTab)}
+                notes={tree.notes}
+                onOpenNote={handleOpenNoteDirect}
+                onNotice={showNotice}
+              />
+            </Suspense>
           ) : (
             <EditorPane
               note={activeNote}
@@ -697,9 +1014,13 @@ export function App() {
               canGoBack={historyIdx > 0}
               canGoForward={historyIdx >= 0 && historyIdx < history.length - 1}
               jumpLine={jumpLine}
+              jumpHeading={jumpHeading}
+              hoverPreviewEnabled={hoverPreviewEnabled}
               liveBuffersRef={liveBuffersRef}
               controllerRef={mainEditorRef}
               onJumpHandled={handleJumpHandled}
+              onJumpHeadingHandled={handleJumpHeadingHandled}
+              onResolvePreview={handleResolvePreview}
               onBack={handleBack}
               onForward={handleForward}
               onToggleMode={handleToggleMode}
@@ -723,9 +1044,11 @@ export function App() {
               canGoBack={false}
               canGoForward={false}
               jumpLine={null}
+              hoverPreviewEnabled={hoverPreviewEnabled}
               liveBuffersRef={liveBuffersRef}
               controllerRef={splitEditorRef}
               onJumpHandled={handleNoop}
+              onResolvePreview={handleResolvePreview}
               onBack={handleNoop}
               onForward={handleNoop}
               onToggleMode={handleToggleMode}
@@ -777,6 +1100,7 @@ export function App() {
         charCount={activeNotePath ? activeStats.chars : 0}
         mode={mode}
         saving={saving}
+        notice={notice}
         onToggleMode={handleToggleMode}
       />
 
@@ -794,11 +1118,14 @@ export function App() {
             vaultRoot={vaultRoot}
             workspace={workspace}
             plugins={plugins}
+            cssSnippets={cssSnippets}
             readableLineLength={readable}
             onClose={handleCloseModal}
             onUpdateWorkspace={updateWorkspace}
             onToggleReadable={handleToggleReadable}
             onTogglePlugin={handleTogglePlugin}
+            onToggleCssSnippet={handleToggleCssSnippet}
+            onRestoreSnapshot={handleRestoreSnapshot}
             onSwitchVault={handleSwitchVault}
           />
         </Suspense>

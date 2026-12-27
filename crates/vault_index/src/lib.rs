@@ -116,6 +116,9 @@ impl VaultIndexDb {
             "
             PRAGMA journal_mode = WAL;
             PRAGMA synchronous = NORMAL;
+            PRAGMA temp_store = MEMORY;
+            PRAGMA mmap_size = 268435456;
+            PRAGMA cache_size = -64000;
             CREATE TABLE IF NOT EXISTS notes (
                 path TEXT PRIMARY KEY,
                 title TEXT NOT NULL,
@@ -474,6 +477,26 @@ impl VaultIndexDb {
             })
         })?;
         Ok(rows.filter_map(Result::ok).collect())
+    }
+
+    pub fn list_all_properties(
+        &self,
+    ) -> Result<HashMap<String, std::collections::BTreeMap<String, String>>, IndexError> {
+        let mut map: HashMap<String, std::collections::BTreeMap<String, String>> = HashMap::new();
+        let mut stmt = self
+            .conn
+            .prepare("SELECT path, key, value FROM properties ORDER BY path, key")?;
+        let rows = stmt.query_map([], |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, String>(1)?,
+                row.get::<_, String>(2)?,
+            ))
+        })?;
+        for (path, key, value) in rows.flatten() {
+            map.entry(path).or_default().insert(key, value);
+        }
+        Ok(map)
     }
 
     pub fn get_graph_data(&self) -> Result<GraphData, IndexError> {

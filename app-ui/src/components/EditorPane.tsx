@@ -1,8 +1,9 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject } from "react";
+import { createPortal } from "react-dom";
 import { defaultKeymap, history, historyKeymap } from "@codemirror/commands";
 import { markdown } from "@codemirror/lang-markdown";
-import { EditorState, type Extension } from "@codemirror/state";
-import { EditorView, keymap } from "@codemirror/view";
+import { EditorState, StateEffect, StateField, type Extension } from "@codemirror/state";
+import { Decoration, EditorView, keymap, type DecorationSet } from "@codemirror/view";
 import {
   ArrowLeft,
   ArrowRight,
@@ -17,12 +18,43 @@ import {
 import { livePreviewExtension } from "../lib/livePreview";
 import type { EditorMode, NoteContent } from "../types";
 
+const setFlashLineEffect = StateEffect.define<number | null>();
+
+const headingFlashField = StateField.define<DecorationSet>({
+  create() {
+    return Decoration.none;
+  },
+  update(decos, tr) {
+    for (const eff of tr.effects) {
+      if (eff.is(setFlashLineEffect)) {
+        if (eff.value === null || eff.value < 0 || eff.value > tr.state.doc.length) {
+          return Decoration.none;
+        }
+        return Decoration.set([
+          Decoration.line({ class: "cm-heading-flash" }).range(eff.value),
+        ]);
+      }
+    }
+    return tr.docChanged ? decos.map(tr.changes) : decos;
+  },
+  provide: (f) => EditorView.decorations.from(f),
+});
+
 export interface EditorPaneController {
   flush: () => void;
   evict: (path: string) => void;
   rename: (oldPath: string, newPath: string) => void;
   clear: () => void;
   reload: (path: string, content: string) => void;
+  insertSnippet: (snippet: string) => void;
+}
+
+interface HoverPreviewState {
+  target: string;
+  title: string;
+  snippet: string;
+  x: number;
+  y: number;
 }
 
 interface EditorPaneProps {
@@ -33,9 +65,13 @@ interface EditorPaneProps {
   canGoBack: boolean;
   canGoForward: boolean;
   jumpLine: number | null;
+  jumpHeading?: string | null;
+  hoverPreviewEnabled?: boolean;
   liveBuffersRef: MutableRefObject<Map<string, string>>;
   controllerRef?: MutableRefObject<EditorPaneController | null>;
   onJumpHandled: () => void;
+  onJumpHeadingHandled?: () => void;
+  onResolvePreview?: (target: string) => Promise<{ title: string; snippet: string } | null>;
   onBack: () => void;
   onForward: () => void;
   onToggleMode: () => void;
@@ -293,9 +329,13 @@ export const EditorPane = memo(function EditorPane({
   canGoBack,
   canGoForward,
   jumpLine,
+  jumpHeading = null,
+  hoverPreviewEnabled = true,
   liveBuffersRef,
   controllerRef,
   onJumpHandled,
+  onJumpHeadingHandled,
+  onResolvePreview,
   onBack,
   onForward,
   onToggleMode,
@@ -317,9 +357,17 @@ export const EditorPane = memo(function EditorPane({
   const pendingSaveRef = useRef<{ path: string; content: string } | null>(null);
   const saveTimerRef = useRef<number | null>(null);
   const statsTimerRef = useRef<number | null>(null);
+  const statsIdleRef = useRef<number | null>(null);
+  const flashTimerRef = useRef<number | null>(null);
+  const previewCacheRef = useRef<Map<string, { title: string; snippet: string }>>(new Map());
+  const hoverTargetRef = useRef<string | null>(null);
 
   const openLinkRef = useRef(onOpenLink);
   openLinkRef.current = onOpenLink;
+  const resolvePreviewRef = useRef(onResolvePreview);
+  resolvePreviewRef.current = onResolvePreview;
+  const hoverEnabledRef = useRef(hoverPreviewEnabled);
+  hoverEnabledRef.current = hoverPreviewEnabled;
   const saveNoteRef = useRef(onSaveNote);
   saveNoteRef.current = onSaveNote;
   const statsRef = useRef(onStatsChange);
@@ -331,6 +379,20 @@ export const EditorPane = memo(function EditorPane({
   const [menuOpen, setMenuOpen] = useState(false);
   const [titleDraft, setTitleDraft] = useState("");
   const [readingRev, setReadingRev] = useState(0);
+  const [hoverPreview, setHoverPreview] = useState<HoverPreviewState | null>(null);
+
+  const cancelStatsWork = useCallback(() => {
+    if (statsTimerRef.current !== null) {
+      window.clearTimeout(statsTimerRef.current);
+      statsTimerRef.current = null;
+    }
+    if (statsIdleRef.current !== null) {
+      const cancelIdle = (window as unknown as { cancelIdleCallback?: (id: number) => void })
+        .cancelIdleCallback;
+      if (cancelIdle) cancelIdle(statsIdleRef.current);
+      statsIdleRef.current = null;
+    }
+  }, []);
 
   const flushPendingSave = useCallback(() => {
     if (saveTimerRef.current !== null) {
@@ -351,7 +413,32 @@ export const EditorPane = memo(function EditorPane({
       keymap.of([...defaultKeymap, ...historyKeymap]),
       markdown(),
       EditorView.lineWrapping,
-      livePreviewExtension((target) => openLinkRef.current(target)),
+      headingFlashField,
+      livePreviewExtension(
+        (target) => openLinkRef.current(target),
+        (target, x, y) => {
+          if (!hoverEnabledRef.current || !resolvePreviewRef.current) return;
+          const noteKey = target.split("#")[0].trim();
+          if (!noteKey) return;
+          hoverTargetRef.current = target;
+          const cached = previewCacheRef.current.get(noteKey.toLowerCase());
+          if (cached) {
+            setHoverPreview({ target, title: cached.title, snippet: cached.snippet, x, y });
+            return;
+          }
+          resolvePreviewRef.current(noteKey).then((res) => {
+            if (!res) return;
+            previewCacheRef.current.set(noteKey.toLowerCase(), res);
+            if (hoverTargetRef.current === target) {
+              setHoverPreview({ target, title: res.title, snippet: res.snippet, x, y });
+            }
+          });
+        },
+        () => {
+          hoverTargetRef.current = null;
+          setHoverPreview(null);
+        },
+      ),
       EditorView.updateListener.of((update) => {
         if (!update.docChanged) return;
         const path = activePathRef.current;
@@ -370,12 +457,26 @@ export const EditorPane = memo(function EditorPane({
           saveNoteRef.current(p.path, p.content);
         }, 250);
 
-        if (statsTimerRef.current !== null) window.clearTimeout(statsTimerRef.current);
-        statsTimerRef.current = window.setTimeout(() => {
+        cancelStatsWork();
+        const reqIdle = (
+          window as unknown as {
+            requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
+          }
+        ).requestIdleCallback;
+        const runStats = () => {
           statsTimerRef.current = null;
+          statsIdleRef.current = null;
           const { words, chars } = countWordsAndChars(full);
           statsRef.current(path, words, chars);
-        }, 300);
+        };
+        if (reqIdle) {
+          statsTimerRef.current = window.setTimeout(() => {
+            statsTimerRef.current = null;
+            statsIdleRef.current = reqIdle(runStats, { timeout: 500 });
+          }, 300);
+        } else {
+          statsTimerRef.current = window.setTimeout(runStats, 300);
+        }
       }),
     ];
   }
@@ -390,15 +491,12 @@ export const EditorPane = memo(function EditorPane({
     viewRef.current = view;
 
     return () => {
-      if (statsTimerRef.current !== null) {
-        window.clearTimeout(statsTimerRef.current);
-        statsTimerRef.current = null;
-      }
+      cancelStatsWork();
       flushPendingSave();
       view.destroy();
       viewRef.current = null;
     };
-  }, [flushPendingSave]);
+  }, [cancelStatsWork, flushPendingSave]);
 
   // Expose synchronous cache & flush controls to parent without causing React re-renders
   useEffect(() => {
@@ -453,6 +551,17 @@ export const EditorPane = memo(function EditorPane({
           viewRef.current.setState(nextState);
         }
         setReadingRev((v) => v + 1);
+      },
+      insertSnippet: (snippet: string) => {
+        const view = viewRef.current;
+        if (!view || !activePathRef.current) return;
+        const pos = view.state.selection.main.head;
+        view.dispatch({
+          changes: { from: pos, to: pos, insert: snippet },
+          selection: { anchor: pos + snippet.length },
+          scrollIntoView: true,
+        });
+        view.focus();
       },
     };
     return () => {
@@ -533,16 +642,58 @@ export const EditorPane = memo(function EditorPane({
   // Jump to outline heading line
   useEffect(() => {
     if (jumpLine === null || !viewRef.current) return;
-    const doc = viewRef.current.state.doc;
+    const view = viewRef.current;
+    const doc = view.state.doc;
     const lineNum = Math.max(1, Math.min(doc.lines, jumpLine));
     const pos = doc.line(lineNum).from;
-    viewRef.current.dispatch({
+    view.dispatch({
       selection: { anchor: pos },
-      scrollIntoView: true,
+      effects: [
+        EditorView.scrollIntoView(pos, { y: "start" }),
+        setFlashLineEffect.of(pos),
+      ],
     });
-    viewRef.current.focus();
+    if (flashTimerRef.current !== null) window.clearTimeout(flashTimerRef.current);
+    flashTimerRef.current = window.setTimeout(() => {
+      flashTimerRef.current = null;
+      viewRef.current?.dispatch({ effects: setFlashLineEffect.of(null) });
+    }, 900);
+    view.focus();
     onJumpHandled();
   }, [jumpLine, onJumpHandled]);
+
+  // Jump to [[Note#Heading]] section target
+  useEffect(() => {
+    if (!jumpHeading || !viewRef.current || !note) return;
+    const targetNorm = jumpHeading.trim().toLowerCase();
+    const view = viewRef.current;
+    const doc = view.state.doc;
+    let foundPos: number | null = null;
+    for (let ln = 1; ln <= doc.lines; ln++) {
+      const line = doc.line(ln);
+      const m = line.text.match(/^#{1,6}\s+(.*)$/);
+      if (m && m[1].trim().toLowerCase() === targetNorm) {
+        foundPos = line.from;
+        break;
+      }
+    }
+    if (foundPos !== null) {
+      view.dispatch({
+        selection: { anchor: foundPos },
+        effects: [
+          EditorView.scrollIntoView(foundPos, { y: "start" }),
+          setFlashLineEffect.of(foundPos),
+        ],
+      });
+      if (flashTimerRef.current !== null) window.clearTimeout(flashTimerRef.current);
+      flashTimerRef.current = window.setTimeout(() => {
+        flashTimerRef.current = null;
+        viewRef.current?.dispatch({ effects: setFlashLineEffect.of(null) });
+      }, 900);
+      view.focus();
+    }
+    onJumpHeadingHandled?.();
+  }, [jumpHeading, note, onJumpHeadingHandled]);
 
   const handleToggleReadingTask = useCallback(
     (lineIdx: number) => {
@@ -763,6 +914,20 @@ export const EditorPane = memo(function EditorPane({
           )}
         </div>
       </div>
+      {hoverPreview &&
+        createPortal(
+          <div
+            className="hover-preview-card"
+            style={{
+              left: Math.min(hoverPreview.x + 14, window.innerWidth - 340),
+              top: Math.min(hoverPreview.y + 18, window.innerHeight - 200),
+            }}
+          >
+            <div className="hover-preview-title">{hoverPreview.title}</div>
+            <div className="hover-preview-body">{hoverPreview.snippet}</div>
+          </div>,
+          document.body,
+        )}
     </section>
   );
 });

@@ -170,12 +170,100 @@ export interface InitWorkspacePayload {
   outgoing: OutgoingLink[];
 }
 
+export interface PluginCommand {
+  plugin_id: string;
+  id: string;
+  label: string;
+}
+
+export interface PluginActionOutcome {
+  status_notice: string | null;
+  append_snippet: string | null;
+}
+
+export interface TemplateEntry {
+  name: string;
+  path: string;
+}
+
+export interface BookmarkEntry {
+  item_type: "note" | "folder" | "search" | string;
+  value: string;
+  label: string;
+}
+
+export interface SnapshotMeta {
+  id: string;
+  rel_path: string;
+  timestamp: number;
+  size_bytes: number;
+  preview: string;
+}
+
+export interface CssSnippetInfo {
+  name: string;
+  enabled: boolean;
+  content: string;
+}
+
+export interface CanvasNode {
+  id: string;
+  type: "text" | "file" | "group";
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  text?: string;
+  file?: string;
+  label?: string;
+  color?: string;
+}
+
+export interface CanvasEdge {
+  id: string;
+  fromNode: string;
+  toNode: string;
+  fromSide?: "top" | "right" | "bottom" | "left";
+  toSide?: "top" | "right" | "bottom" | "left";
+  label?: string;
+}
+
+export interface CanvasDoc {
+  nodes: CanvasNode[];
+  edges: CanvasEdge[];
+}
+
+export interface TableNoteRow {
+  path: string;
+  title: string;
+  status: string;
+  tags: string[];
+  word_count: number;
+  mtime: number;
+  frontmatter: Record<string, string>;
+}
+
 export type LeftTab = "files" | "search" | "bookmarks";
 export type RightTab = "backlinks" | "outgoing" | "tags" | "outline" | "graph";
 export type EditorMode = "live" | "reading";
 export type ModalMode = "none" | "quick-switcher" | "command-palette" | "settings";
 
 export const GRAPH_TAB_ID = "__graphite_graph__";
+export const TABLE_TAB_ID = "__graphite_table__";
+export const CANVAS_TAB_PREFIX = "__graphite_canvas__:";
+
+export function isCanvasTab(tab: string | null): boolean {
+  return Boolean(tab && tab.startsWith(CANVAS_TAB_PREFIX));
+}
+
+export function canvasPathFromTab(tab: string): string {
+  return tab.slice(CANVAS_TAB_PREFIX.length);
+}
+
+export function isSpecialTab(tab: string | null): boolean {
+  return tab === GRAPH_TAB_ID || tab === TABLE_TAB_ID || isCanvasTab(tab);
+}
+
 export const THEME_OPTIONS = [
   { id: "graphite-dark", name: "Graphite Dark", editor: "#1e1e1e", sidebar: "#262626", accent: "#a882ff" },
   { id: "graphite-light", name: "Graphite Light", editor: "#ffffff", sidebar: "#f6f6f6", accent: "#7852ee" },

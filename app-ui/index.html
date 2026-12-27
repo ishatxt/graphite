@@ -4,10 +4,76 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Graphite</title>
-    <style>html, body { background: #1e1e1e; margin: 0; }</style>
+    <style>
+      html, body, #root {
+        background: #1e1e1e;
+        color: #dadada;
+        margin: 0;
+        padding: 0;
+        height: 100%;
+        overflow: hidden;
+      }
+      .boot-shell {
+        display: flex;
+        flex-direction: column;
+        height: 100vh;
+        width: 100vw;
+        background: #1e1e1e;
+      }
+      .boot-topbar {
+        height: 38px;
+        min-height: 38px;
+        background: #232323;
+        border-bottom: 1px solid #333333;
+      }
+      .boot-body {
+        display: flex;
+        flex: 1;
+        min-height: 0;
+      }
+      .boot-ribbon {
+        width: 44px;
+        min-width: 44px;
+        background: #212121;
+        border-right: 1px solid #333333;
+      }
+      .boot-sidebar {
+        width: 260px;
+        min-width: 260px;
+        background: #262626;
+        border-right: 1px solid #333333;
+      }
+      .boot-sidebar-r {
+        width: 260px;
+        min-width: 260px;
+        background: #262626;
+        border-left: 1px solid #333333;
+      }
+      .boot-editor {
+        flex: 1;
+        background: #1e1e1e;
+      }
+      .boot-status {
+        height: 24px;
+        min-height: 24px;
+        background: #212121;
+        border-top: 1px solid #333333;
+      }
+    </style>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root">
+      <div class="boot-shell" aria-hidden="true">
+        <div class="boot-topbar"></div>
+        <div class="boot-body">
+          <div class="boot-ribbon"></div>
+          <div class="boot-sidebar"></div>
+          <div class="boot-editor"></div>
+          <div class="boot-sidebar-r"></div>
+        </div>
+        <div class="boot-status"></div>
+      </div>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

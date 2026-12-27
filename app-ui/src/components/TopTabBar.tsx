@@ -1,6 +1,6 @@
 import { memo } from "react";
-import { Columns2, FileText, Network, PanelLeft, PanelRight, Plus, X } from "lucide-react";
-import { GRAPH_TAB_ID } from "../types";
+import { Columns2, FileText, LayoutGrid, Network, PanelLeft, PanelRight, Plus, Table2, X } from "lucide-react";
+import { canvasPathFromTab, GRAPH_TAB_ID, isCanvasTab, TABLE_TAB_ID } from "../types";
 
 interface TopTabBarProps {
   tabs: string[];
@@ -18,6 +18,12 @@ interface TopTabBarProps {
 
 function tabLabel(path: string): string {
   if (path === GRAPH_TAB_ID) return "Graph view";
+  if (path === TABLE_TAB_ID) return "Table view";
+  if (isCanvasTab(path)) {
+    const rel = canvasPathFromTab(path);
+    const name = rel.split("/").pop() ?? rel;
+    return name.replace(/\.canvas$/i, "");
+  }
   const name = path.split("/").pop() ?? path;
   return name.replace(/\.md$/i, "");
 }
@@ -34,6 +40,8 @@ const TabItem = memo(function TabItem({
   onClose: (tab: string) => void;
 }) {
   const isGraph = tab === GRAPH_TAB_ID;
+  const isTable = tab === TABLE_TAB_ID;
+  const isCanvas = isCanvasTab(tab);
   const label = tabLabel(tab);
   return (
     <div
@@ -47,9 +55,17 @@ const TabItem = memo(function TabItem({
           onClose(tab);
         }
       }}
-      title={isGraph ? "Global Graph" : tab}
+      title={isGraph ? "Global Graph" : isTable ? "Vault Table" : isCanvas ? canvasPathFromTab(tab) : tab}
     >
-      {isGraph ? <Network size={13} strokeWidth={1.6} /> : <FileText size={13} strokeWidth={1.6} />}
+      {isGraph ? (
+        <Network size={13} strokeWidth={1.6} />
+      ) : isTable ? (
+        <Table2 size={13} strokeWidth={1.6} />
+      ) : isCanvas ? (
+        <LayoutGrid size={13} strokeWidth={1.6} />
+      ) : (
+        <FileText size={13} strokeWidth={1.6} />
+      )}
       <span className="tab-title">{label}</span>
       <button
         className="tab-close"

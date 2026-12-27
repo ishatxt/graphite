@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { memo, useEffect, useRef, useState } from "react";
 import { Settings2 } from "lucide-react";
 import type { GraphData } from "../types";
 
@@ -20,8 +20,40 @@ interface SimNode {
   vy: number;
 }
 
-export function GraphView({ data, activeNotePath, localOnly = false, onOpenNote }: GraphViewProps) {
+interface ThemeColors {
+  bg: string;
+  text: string;
+  muted: string;
+  border: string;
+  accent: string;
+}
+
+function readThemeColors(): ThemeColors {
+  const css = getComputedStyle(document.documentElement);
+  return {
+    bg: css.getPropertyValue("--bg-graph").trim() || "#1c1c1c",
+    text: css.getPropertyValue("--text").trim() || "#dadada",
+    muted: css.getPropertyValue("--text-muted").trim() || "#999999",
+    border: css.getPropertyValue("--border-strong").trim() || "#3f3f3f",
+    accent: css.getPropertyValue("--accent").trim() || "#a882ff",
+  };
+}
+
+export const GraphView = memo(function GraphView({
+  data,
+  activeNotePath,
+  localOnly = false,
+  onOpenNote,
+}: GraphViewProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const wakeRef = useRef<() => void>(() => {});
+  const colorsRef = useRef<ThemeColors>({
+    bg: "#1c1c1c",
+    text: "#dadada",
+    muted: "#999999",
+    border: "#3f3f3f",
+    accent: "#a882ff",
+  });
   const [popoverOpen, setPopoverOpen] = useState(false);
   const [showOrphans, setShowOrphans] = useState(true);
   const [showGhosts, setShowGhosts] = useState(true);
@@ -36,6 +68,8 @@ export function GraphView({ data, activeNotePath, localOnly = false, onOpenNote 
     hovered: SimNode | null;
     dragging: SimNode | null;
     panning: boolean;
+    needsRender: boolean;
+    settled: boolean;
     lastX: number;
     lastY: number;
   }>({
@@ -47,9 +81,26 @@ export function GraphView({ data, activeNotePath, localOnly = false, onOpenNote 
     hovered: null,
     dragging: null,
     panning: false,
+    needsRender: true,
+    settled: false,
     lastX: 0,
     lastY: 0,
   });
+
+  // Cache theme CSS variables and update only when data-theme changes
+  useEffect(() => {
+    colorsRef.current = readThemeColors();
+    const obs = new MutationObserver(() => {
+      colorsRef.current = readThemeColors();
+      simRef.current.needsRender = true;
+      wakeRef.current();
+    });
+    obs.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ["data-theme", "style"],
+    });
+    return () => obs.disconnect();
+  }, []);
 
   // Rebuild graph nodes when data or filters change
   useEffect(() => {
@@ -95,14 +146,19 @@ export function GraphView({ data, activeNotePath, localOnly = false, onOpenNote 
       if (a && b) edges.push({ a, b });
     }
 
-    simRef.current.nodes = nodes;
-    simRef.current.edges = edges;
-    simRef.current.camX = 0;
-    simRef.current.camY = 0;
-    simRef.current.zoom = localOnly ? 0.9 : 1;
+    const st = simRef.current;
+    st.nodes = nodes;
+    st.edges = edges;
+    st.camX = 0;
+    st.camY = 0;
+    st.zoom = localOnly ? 0.9 : 1;
+    st.hovered = null;
+    st.settled = false;
+    st.needsRender = true;
+    wakeRef.current();
   }, [data, activeNotePath, localOnly, showOrphans, showGhosts]);
 
-  // Animation loop (Canvas 2D GPU-accelerated)
+  // Batched Canvas 2D renderer with auto-sleep (0.0% idle CPU/GPU)
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
@@ -110,9 +166,14 @@ export function GraphView({ data, activeNotePath, localOnly = false, onOpenNote 
     if (!ctx) return;
 
     let raf = 0;
+    let alive = true;
+
     const step = () => {
+      raf = 0;
+      if (!alive) return;
+
       const rect = canvas.getBoundingClientRect();
-      const dpr = window.devicePixelRatio || 1;
+      const dpr = Math.min(2, window.devicePixelRatio || 1);
       const w = Math.max(1, Math.floor(rect.width * dpr));
       const h = Math.max(1, Math.floor(rect.height * dpr));
       if (canvas.width !== w || canvas.height !== h) {
@@ -121,56 +182,63 @@ export function GraphView({ data, activeNotePath, localOnly = false, onOpenNote 
       }
 
       const st = simRef.current;
-      const css = getComputedStyle(document.documentElement);
-      const bg = css.getPropertyValue("--bg-graph").trim() || "#1c1c1c";
-      const text = css.getPropertyValue("--text").trim() || "#dadada";
-      const muted = css.getPropertyValue("--text-muted").trim() || "#999999";
-      const border = css.getPropertyValue("--border-strong").trim() || "#3f3f3f";
-      const accent = css.getPropertyValue("--accent").trim() || "#a882ff";
+      const { bg, text, muted, border, accent } = colorsRef.current;
 
-      // Physics step
-      const nCount = st.nodes.length;
-      for (let i = 0; i < nCount; i++) {
-        const a = st.nodes[i];
-        // Center gravity
-        a.vx += -a.x * 0.008;
-        a.vy += -a.y * 0.008;
-        for (let j = i + 1; j < nCount; j++) {
-          const b = st.nodes[j];
-          const dx = b.x - a.x;
-          const dy = b.y - a.y;
-          const dist2 = dx * dx + dy * dy + 60;
-          const dist = Math.sqrt(dist2);
-          const f = repel / dist2;
+      // Physics step (skipped once graph has settled unless dragging)
+      let velocitySum = 0;
+      if (!st.settled || st.dragging) {
+        const nCount = st.nodes.length;
+        for (let i = 0; i < nCount; i++) {
+          const a = st.nodes[i];
+          a.vx += -a.x * 0.008;
+          a.vy += -a.y * 0.008;
+          for (let j = i + 1; j < nCount; j++) {
+            const b = st.nodes[j];
+            const dx = b.x - a.x;
+            const dy = b.y - a.y;
+            const dist2 = dx * dx + dy * dy + 60;
+            const dist = Math.sqrt(dist2);
+            const f = repel / dist2;
+            const fx = (dx / dist) * f;
+            const fy = (dy / dist) * f;
+            a.vx -= fx;
+            a.vy -= fy;
+            b.vx += fx;
+            b.vy += fy;
+          }
+        }
+        for (let i = 0; i < st.edges.length; i++) {
+          const e = st.edges[i];
+          const dx = e.b.x - e.a.x;
+          const dy = e.b.y - e.a.y;
+          const dist = Math.sqrt(dx * dx + dy * dy) || 1;
+          const f = (dist - 105) * 0.032;
           const fx = (dx / dist) * f;
           const fy = (dy / dist) * f;
-          a.vx -= fx;
-          a.vy -= fy;
-          b.vx += fx;
-          b.vy += fy;
+          e.a.vx += fx;
+          e.a.vy += fy;
+          e.b.vx -= fx;
+          e.b.vy -= fy;
+        }
+        for (let i = 0; i < nCount; i++) {
+          const n = st.nodes[i];
+          if (n === st.dragging) {
+            n.vx = 0;
+            n.vy = 0;
+            continue;
+          }
+          n.vx *= 0.82;
+          n.vy *= 0.82;
+          n.x += n.vx;
+          n.y += n.vy;
+          velocitySum += Math.abs(n.vx) + Math.abs(n.vy);
+        }
+        if (velocitySum < 0.01 && !st.dragging) {
+          st.settled = true;
         }
       }
-      for (const e of st.edges) {
-        const dx = e.b.x - e.a.x;
-        const dy = e.b.y - e.a.y;
-        const dist = Math.sqrt(dx * dx + dy * dy) || 1;
-        const f = (dist - 105) * 0.032;
-        const fx = (dx / dist) * f;
-        const fy = (dy / dist) * f;
-        e.a.vx += fx;
-        e.a.vy += fy;
-        e.b.vx -= fx;
-        e.b.vy -= fy;
-      }
-      for (const n of st.nodes) {
-        if (n === st.dragging) continue;
-        n.vx *= 0.82;
-        n.vy *= 0.82;
-        n.x += n.vx;
-        n.y += n.vy;
-      }
 
-      // Draw
+      // Draw frame
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.fillStyle = bg;
       ctx.fillRect(0, 0, rect.width, rect.height);
@@ -183,21 +251,38 @@ export function GraphView({ data, activeNotePath, localOnly = false, onOpenNote 
       const connected = new Set<SimNode>();
       if (hov) {
         connected.add(hov);
-        for (const e of st.edges) {
+        for (let i = 0; i < st.edges.length; i++) {
+          const e = st.edges[i];
           if (e.a === hov) connected.add(e.b);
           if (e.b === hov) connected.add(e.a);
         }
       }
 
-      // Edges
-      for (const e of st.edges) {
-        const hi = hov && (e.a === hov || e.b === hov);
-        ctx.beginPath();
+      // Batch all non-highlighted edges into ONE GPU stroke call
+      ctx.beginPath();
+      for (let i = 0; i < st.edges.length; i++) {
+        const e = st.edges[i];
+        if (hov && (e.a === hov || e.b === hov)) continue;
         ctx.moveTo(e.a.x, e.a.y);
         ctx.lineTo(e.b.x, e.b.y);
-        ctx.strokeStyle = hi ? accent : border;
-        ctx.globalAlpha = hov ? (hi ? 0.9 : 0.16) : 0.6;
-        ctx.lineWidth = hi ? 1.6 : 1;
+      }
+      ctx.strokeStyle = border;
+      ctx.globalAlpha = hov ? 0.16 : 0.6;
+      ctx.lineWidth = 1;
+      ctx.stroke();
+
+      // Batch highlighted edges into a second single stroke call when hovering
+      if (hov) {
+        ctx.beginPath();
+        for (let i = 0; i < st.edges.length; i++) {
+          const e = st.edges[i];
+          if (e.a !== hov && e.b !== hov) continue;
+          ctx.moveTo(e.a.x, e.a.y);
+          ctx.lineTo(e.b.x, e.b.y);
+        }
+        ctx.strokeStyle = accent;
+        ctx.globalAlpha = 0.9;
+        ctx.lineWidth = 1.6;
         ctx.stroke();
       }
 
@@ -205,7 +290,8 @@ export function GraphView({ data, activeNotePath, localOnly = false, onOpenNote 
       ctx.font = "12px Inter, system-ui, sans-serif";
       ctx.textAlign = "center";
       ctx.textBaseline = "top";
-      for (const n of st.nodes) {
+      for (let i = 0; i < st.nodes.length; i++) {
+        const n = st.nodes[i];
         const isActive = n.path === activeNotePath;
         const isDim = hov !== null && !connected.has(n);
         const r = Math.min(12, 4.5 + Math.sqrt(n.degree) * 2);
@@ -232,11 +318,35 @@ export function GraphView({ data, activeNotePath, localOnly = false, onOpenNote 
       }
 
       ctx.restore();
-      raf = requestAnimationFrame(step);
+      st.needsRender = false;
+
+      // Auto-sleep: stop requesting animation frames once settled and idle
+      if (!st.settled || st.dragging || st.panning || st.needsRender) {
+        raf = requestAnimationFrame(step);
+      }
     };
 
-    raf = requestAnimationFrame(step);
-    return () => cancelAnimationFrame(raf);
+    const wake = () => {
+      if (!alive || raf !== 0) return;
+      raf = requestAnimationFrame(step);
+    };
+    wakeRef.current = wake;
+    simRef.current.settled = false;
+    simRef.current.needsRender = true;
+    wake();
+
+    const ro = new ResizeObserver(() => {
+      simRef.current.needsRender = true;
+      wake();
+    });
+    ro.observe(canvas);
+
+    return () => {
+      alive = false;
+      wakeRef.current = () => {};
+      ro.disconnect();
+      if (raf !== 0) cancelAnimationFrame(raf);
+    };
   }, [activeNotePath, repel]);
 
   const toWorld = (clientX: number, clientY: number) => {
@@ -262,12 +372,19 @@ export function GraphView({ data, activeNotePath, localOnly = false, onOpenNote 
         ref={canvasRef}
         className="graph-canvas"
         onMouseDown={(e) => {
+          const st = simRef.current;
           const w = toWorld(e.clientX, e.clientY);
           const hit = hitNode(w.x, w.y);
-          simRef.current.lastX = e.clientX;
-          simRef.current.lastY = e.clientY;
-          if (hit) simRef.current.dragging = hit;
-          else simRef.current.panning = true;
+          st.lastX = e.clientX;
+          st.lastY = e.clientY;
+          if (hit) {
+            st.dragging = hit;
+            st.settled = false;
+          } else {
+            st.panning = true;
+          }
+          st.needsRender = true;
+          wakeRef.current();
         }}
         onMouseMove={(e) => {
           const st = simRef.current;
@@ -279,22 +396,40 @@ export function GraphView({ data, activeNotePath, localOnly = false, onOpenNote 
             const w = toWorld(e.clientX, e.clientY);
             st.dragging.x = w.x;
             st.dragging.y = w.y;
+            st.settled = false;
+            st.needsRender = true;
+            wakeRef.current();
           } else if (st.panning) {
             st.camX += dx;
             st.camY += dy;
+            st.needsRender = true;
+            wakeRef.current();
           } else {
             const w = toWorld(e.clientX, e.clientY);
-            st.hovered = hitNode(w.x, w.y);
+            const nextHover = hitNode(w.x, w.y);
+            if (nextHover !== st.hovered) {
+              st.hovered = nextHover;
+              st.needsRender = true;
+              wakeRef.current();
+            }
           }
         }}
         onMouseUp={() => {
-          simRef.current.dragging = null;
-          simRef.current.panning = false;
+          const st = simRef.current;
+          st.dragging = null;
+          st.panning = false;
+          st.needsRender = true;
+          wakeRef.current();
         }}
         onMouseLeave={() => {
-          simRef.current.dragging = null;
-          simRef.current.panning = false;
-          simRef.current.hovered = null;
+          const st = simRef.current;
+          st.dragging = null;
+          st.panning = false;
+          if (st.hovered !== null) {
+            st.hovered = null;
+            st.needsRender = true;
+            wakeRef.current();
+          }
         }}
         onDoubleClick={(e) => {
           const w = toWorld(e.clientX, e.clientY);
@@ -306,6 +441,8 @@ export function GraphView({ data, activeNotePath, localOnly = false, onOpenNote 
           const st = simRef.current;
           const factor = e.deltaY < 0 ? 1.12 : 0.89;
           st.zoom = Math.max(0.25, Math.min(3.5, st.zoom * factor));
+          st.needsRender = true;
+          wakeRef.current();
         }}
       />
 
@@ -352,4 +489,4 @@ export function GraphView({ data, activeNotePath, localOnly = false, onOpenNote 
       )}
     </div>
   );
-}
+});

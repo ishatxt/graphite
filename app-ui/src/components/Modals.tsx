@@ -5,6 +5,7 @@ import type { ModalMode, NoteMeta } from "../types";
 export interface CommandItem {
   id: string;
   label: string;
+  group?: string;
   hotkey?: string;
   run: () => void;
 }
@@ -148,7 +149,14 @@ export const Modals = memo(function Modals({
                 onClose();
               }}
             >
-              <span>{cmd.label}</span>
+              <span>
+                {cmd.group && (
+                  <span className="modal-item-sub" style={{ marginRight: 8 }}>
+                    {cmd.group}
+                  </span>
+                )}
+                {cmd.label}
+              </span>
               {cmd.hotkey && <span className="kbd">{cmd.hotkey}</span>}
             </div>
           ))}

@@ -258,7 +258,11 @@ function buildDecorations(view: EditorView): DecorationSet {
   return Decoration.set(items, true);
 }
 
-export function livePreviewExtension(onOpenLink: (target: string) => void) {
+export function livePreviewExtension(
+  onOpenLink: (target: string) => void,
+  onHoverLink?: (target: string, x: number, y: number) => void,
+  onHoverEnd?: () => void,
+) {
   const plugin = ViewPlugin.fromClass(
     class {
       decorations: DecorationSet;
@@ -279,8 +283,42 @@ export function livePreviewExtension(onOpenLink: (target: string) => void) {
           const link = el?.closest?.(".cm-wikilink") as HTMLElement | null;
           if (link && link.dataset.target) {
             event.preventDefault();
+            onHoverEnd?.();
             onOpenLink(link.dataset.target);
             return true;
+          }
+          return false;
+        },
+        mouseover(event) {
+          if (!onHoverLink || !(event.ctrlKey || event.metaKey)) return false;
+          const el = event.target as HTMLElement | null;
+          const link = el?.closest?.(".cm-wikilink") as HTMLElement | null;
+          if (link && link.dataset.target) {
+            onHoverLink(link.dataset.target, event.clientX, event.clientY);
+          }
+          return false;
+        },
+        mousemove(event) {
+          if (!onHoverLink) return false;
+          if (!(event.ctrlKey || event.metaKey)) {
+            onHoverEnd?.();
+            return false;
+          }
+          const el = event.target as HTMLElement | null;
+          const link = el?.closest?.(".cm-wikilink") as HTMLElement | null;
+          if (link && link.dataset.target) {
+            onHoverLink(link.dataset.target, event.clientX, event.clientY);
+          } else {
+            onHoverEnd?.();
+          }
+          return false;
+        },
+        mouseout(event) {
+          if (!onHoverEnd) return false;
+          const el = event.target as HTMLElement | null;
+          const link = el?.closest?.(".cm-wikilink") as HTMLElement | null;
+          if (link) {
+            onHoverEnd();
           }
           return false;
         },

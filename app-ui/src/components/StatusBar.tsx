@@ -7,6 +7,7 @@ interface StatusBarProps {
   charCount: number;
   mode: EditorMode;
   saving: boolean;
+  notice?: string | null;
   onToggleMode: () => void;
 }
 
@@ -16,6 +17,7 @@ export const StatusBar = memo(function StatusBar({
   charCount,
   mode,
   saving,
+  notice,
   onToggleMode,
 }: StatusBarProps) {
   return (
@@ -25,6 +27,9 @@ export const StatusBar = memo(function StatusBar({
           <span className={`sync-dot ${saving ? "saving" : ""}`} />
           <span>{saving ? "Saving…" : "Synced"}</span>
         </span>
+        {notice && (
+          <span style={{ color: "var(--accent)", fontWeight: 500 }}>{notice}</span>
+        )}
       </div>
 
       <div className="statusbar-group">
