@@ -78,8 +78,8 @@ function renderCell(cell: CellValue, isGraphite = false) {
   if (cell.kind === 'text') {
     return (
       <span
-        className={`font-mono-tabular text-[12.5px] ${
-          cell.accent ? 'font-semibold text-[#a882ff]' : 'text-[#999999]'
+        className={`tabular-nums text-[length:var(--text-label)] leading-[var(--leading-label)] ${
+          cell.accent ? 'font-semibold text-[var(--g-text)]' : 'text-[var(--g-muted)]'
         }`}
       >
         {cell.value}
@@ -90,15 +90,13 @@ function renderCell(cell: CellValue, isGraphite = false) {
   if (cell.kind === 'yes') {
     return (
       <span
-        className={`inline-flex items-center gap-1.5 text-[12.5px] font-medium ${
-          isGraphite ? 'text-[#dadada]' : 'text-[#999999]'
+        className={`inline-flex items-center gap-[var(--space-2)] text-[length:var(--text-label)] font-semibold leading-[var(--leading-label)] ${
+          isGraphite ? 'text-[var(--g-text)]' : 'text-[var(--g-muted)]'
         }`}
       >
         <span
-          className={`inline-flex h-5 w-5 items-center justify-center rounded-full ${
-            isGraphite
-              ? 'bg-[#7c3aed]/25 text-[#a882ff] ring-1 ring-[#7c3aed]/60'
-              : 'bg-[#26262a] text-[#44cf6e]'
+          className={`inline-flex h-5 w-5 items-center justify-center rounded-full border border-[var(--g-line)] ${
+            isGraphite ? 'text-[var(--g-text)]' : 'text-[var(--g-muted)]'
           }`}
         >
           <Check size={12} strokeWidth={2.5} />
@@ -110,8 +108,8 @@ function renderCell(cell: CellValue, isGraphite = false) {
 
   if (cell.kind === 'partial') {
     return (
-      <span className="inline-flex items-center gap-1.5 text-[12.5px] text-[#999999]">
-        <span className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-[#26262a] text-[#e9973f]">
+      <span className="inline-flex items-center gap-[var(--space-2)] text-[length:var(--text-label)] leading-[var(--leading-label)] text-[var(--g-muted)]">
+        <span className="inline-flex h-5 w-5 items-center justify-center rounded-full border border-[var(--g-line)] text-[var(--g-muted)]">
           <Minus size={12} strokeWidth={2.5} />
         </span>
         <span>{cell.label}</span>
@@ -120,8 +118,8 @@ function renderCell(cell: CellValue, isGraphite = false) {
   }
 
   return (
-    <span className="inline-flex items-center gap-1.5 text-[12.5px] text-[#666666]">
-      <span className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-[#222226] text-[#fb464c]/85">
+    <span className="inline-flex items-center gap-[var(--space-2)] text-[length:var(--text-label)] leading-[var(--leading-label)] text-[var(--g-muted)]">
+      <span className="inline-flex h-5 w-5 items-center justify-center rounded-full border border-[var(--g-line)] text-[var(--g-muted)]">
         <X size={12} strokeWidth={2.5} />
       </span>
       {cell.label && <span>{cell.label}</span>}
@@ -133,64 +131,64 @@ export function CompetitorComparison() {
   return (
     <section
       id="compare"
-      className="relative border-t border-[#232327] bg-[#141416] py-24 md:py-32"
+      className="relative border-t border-[var(--g-line)] py-[var(--space-6)]"
     >
-      <div className="mx-auto max-w-[1200px] px-6">
-        <div className="mb-12 max-w-2xl">
-          <p className="font-mono-tabular mb-3 text-[12px] font-medium tracking-wider text-[#a882ff] uppercase">
+      <div className="site-grid">
+        <div className="col-span-4 mb-[var(--space-5)] md:col-span-8">
+          <p className="mb-[var(--space-3)] text-[length:var(--text-label)] font-semibold leading-[var(--leading-label)] tracking-[var(--tracking-label)] text-[var(--g-muted)] uppercase">
             Competitor Comparison
           </p>
-          <h2 className="text-[32px] font-bold tracking-tight text-[#dadada] md:text-[42px] md:leading-[1.12]">
+          <h2 className="text-[length:var(--text-h2)] font-bold leading-[var(--leading-heading)] tracking-[var(--tracking-heading)] text-[var(--g-text)]">
             How Graphite stacks up.
           </h2>
-          <p className="mt-3 text-[15px] leading-relaxed text-[#999999]">
+          <p className="measure-65 mt-[var(--space-3)] text-[length:var(--text-body)] leading-[var(--leading-body)] text-[var(--g-muted)]">
             Built from the ground up in Rust to deliver plain-text permanence without the
             memory overhead of browser-wrapped note apps.
           </p>
         </div>
 
-        <div className="overflow-x-auto rounded-xl border border-[#333333] bg-[#1a1a1d]">
+        <div className="ui-card col-span-4 overflow-x-auto rounded-xl border border-[var(--g-line)] md:col-span-12">
           <table className="w-full min-w-[760px] border-collapse text-left">
             <thead>
-              <tr className="border-b border-[#2e2e34] bg-[#212124]">
-                <th className="w-[240px] px-5 py-4 text-[12px] font-semibold tracking-wider text-[#999999] uppercase">
+              <tr className="border-b border-[var(--g-line)]">
+                <th className="w-[240px] px-[var(--space-4)] py-[var(--space-3)] text-[length:var(--text-label)] font-semibold leading-[var(--leading-label)] tracking-[var(--tracking-label)] text-[var(--g-muted)] uppercase">
                   Capability
                 </th>
-                <th className="border-x border-[#7c3aed]/60 bg-[#7c3aed]/14 px-5 py-4 shadow-[inset_0_2px_0_#a882ff]">
-                  <div className="flex items-center gap-2">
-                    <span className="text-[14px] font-bold text-[#f4f4f6]">Graphite</span>
-                    <span className="font-mono-tabular rounded-full bg-[#7c3aed]/30 px-2 py-0.5 text-[10px] font-semibold text-[#a882ff]">
+                <th className="px-[var(--space-4)] py-[var(--space-3)]">
+                  <div className="flex items-center gap-[var(--space-2)]">
+                    <span className="text-[length:var(--text-body)] font-bold leading-[var(--leading-body)] text-[var(--g-text)]">Graphite</span>
+                    <span className="tabular-nums rounded-full border border-[var(--g-accent)] px-[var(--space-2)] py-[var(--space-1)] text-[length:var(--text-label)] font-semibold leading-[var(--leading-label)] text-[var(--g-accent)]">
                       Native
                     </span>
                   </div>
                 </th>
-                <th className="px-5 py-4 text-[13.5px] font-semibold text-[#b3b3b3]">
+                <th className="px-[var(--space-4)] py-[var(--space-3)] text-[length:var(--text-label)] font-semibold leading-[var(--leading-label)] text-[var(--g-muted)]">
                   Obsidian
                 </th>
-                <th className="px-5 py-4 text-[13.5px] font-semibold text-[#b3b3b3]">
+                <th className="px-[var(--space-4)] py-[var(--space-3)] text-[length:var(--text-label)] font-semibold leading-[var(--leading-label)] text-[var(--g-muted)]">
                   Notion
                 </th>
-                <th className="px-5 py-4 text-[13.5px] font-semibold text-[#b3b3b3]">
+                <th className="px-[var(--space-4)] py-[var(--space-3)] text-[length:var(--text-label)] font-semibold leading-[var(--leading-label)] text-[var(--g-muted)]">
                   Logseq
                 </th>
-                <th className="px-5 py-4 text-[13.5px] font-semibold text-[#b3b3b3]">
+                <th className="px-[var(--space-4)] py-[var(--space-3)] text-[length:var(--text-label)] font-semibold leading-[var(--leading-label)] text-[var(--g-muted)]">
                   Joplin
                 </th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-[#26262b]">
+            <tbody className="divide-y divide-[var(--g-line)]">
               {ROWS.map((row) => (
-                <tr key={row.feature} className="transition-colors hover:bg-[#1f1f24]">
-                  <td className="px-5 py-4 text-[13.5px] font-medium text-[#dadada]">
+                <tr key={row.feature}>
+                  <td className="px-[var(--space-4)] py-[var(--space-3)] text-[length:var(--text-label)] font-semibold leading-[var(--leading-label)] text-[var(--g-text)]">
                     {row.feature}
                   </td>
-                  <td className="border-x border-[#7c3aed]/45 bg-[#7c3aed]/8 px-5 py-4">
+                  <td className="px-[var(--space-4)] py-[var(--space-3)]">
                     {renderCell(row.graphite, true)}
                   </td>
-                  <td className="px-5 py-4">{renderCell(row.obsidian)}</td>
-                  <td className="px-5 py-4">{renderCell(row.notion)}</td>
-                  <td className="px-5 py-4">{renderCell(row.logseq)}</td>
-                  <td className="px-5 py-4">{renderCell(row.joplin)}</td>
+                  <td className="px-[var(--space-4)] py-[var(--space-3)]">{renderCell(row.obsidian)}</td>
+                  <td className="px-[var(--space-4)] py-[var(--space-3)]">{renderCell(row.notion)}</td>
+                  <td className="px-[var(--space-4)] py-[var(--space-3)]">{renderCell(row.logseq)}</td>
+                  <td className="px-[var(--space-4)] py-[var(--space-3)]">{renderCell(row.joplin)}</td>
                 </tr>
               ))}
             </tbody>

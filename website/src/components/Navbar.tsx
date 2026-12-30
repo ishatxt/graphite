@@ -1,86 +1,49 @@
-import { useEffect, useRef } from 'react';
-import gsap from 'gsap';
-import { ScrollTrigger } from 'gsap/ScrollTrigger';
 import { GraphiteLogo } from './GraphiteLogo';
-
-gsap.registerPlugin(ScrollTrigger);
 
 interface NavbarProps {
   onScrollTo: (selector: string) => void;
 }
 
 export function Navbar({ onScrollTo }: NavbarProps) {
-  const navRef = useRef<HTMLElement>(null);
-  const innerRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    const nav = navRef.current;
-    const inner = innerRef.current;
-    if (!nav || !inner) return;
-
-    const ctx = gsap.context(() => {
-      ScrollTrigger.create({
-        start: 'top+=36 top',
-        onEnter: () => {
-          gsap.to(inner, {
-            paddingTop: 10,
-            paddingBottom: 10,
-            duration: 0.25,
-            ease: 'power2.out',
-          });
-          gsap.to(nav, {
-            backgroundColor: 'rgba(20, 20, 22, 0.84)',
-            borderBottomColor: '#333333',
-            duration: 0.25,
-            ease: 'power2.out',
-          });
-        },
-        onLeaveBack: () => {
-          gsap.to(inner, {
-            paddingTop: 18,
-            paddingBottom: 18,
-            duration: 0.25,
-            ease: 'power2.out',
-          });
-          gsap.to(nav, {
-            backgroundColor: 'rgba(20, 20, 22, 0.25)',
-            borderBottomColor: 'rgba(51, 51, 51, 0)',
-            duration: 0.25,
-            ease: 'power2.out',
-          });
-        },
-      });
-    }, navRef);
-
-    return () => ctx.revert();
-  }, []);
-
   return (
-    <header
-      ref={navRef}
-      style={{
-        backgroundColor: 'rgba(20, 20, 22, 0.25)',
-        borderBottomColor: 'rgba(51, 51, 51, 0)',
-      }}
-      className="fixed inset-x-0 top-0 z-50 border-b backdrop-blur-md"
-    >
+    <header className="fixed inset-x-0 top-0 z-50">
+      {/* GPU-composited dark/light backing layers driven purely by opacity from the single rAF scroll loop */}
       <div
-        ref={innerRef}
-        className="mx-auto flex max-w-[1200px] items-center justify-between gap-8 px-6 py-[18px]"
-      >
+        data-nav-dark
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 bg-[#131217]"
+        style={{ opacity: 0.96 }}
+      />
+      <div
+        data-nav-light
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 bg-[#f6f5fa]"
+        style={{ opacity: 0 }}
+      />
+      <div
+        data-nav-border
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-x-0 bottom-0 h-px bg-[var(--g-line)]"
+        style={{ opacity: 0 }}
+      />
+
+      <div className="site-grid relative items-center py-[var(--space-3)]">
         <a
           href="#top"
           onClick={(e) => {
             e.preventDefault();
             onScrollTo('#top');
           }}
-          className="flex shrink-0 items-center gap-2.5 text-[16px] font-semibold tracking-tight text-[#dcddde] whitespace-nowrap"
+          className="ui-interactive-scroll col-span-2 flex shrink-0 items-center gap-[var(--space-2)] justify-self-start rounded-sm text-[length:var(--text-body)] font-semibold leading-[var(--leading-body)] tracking-[var(--tracking-heading)] text-[var(--g-text)] whitespace-nowrap hover:opacity-85 md:col-span-3"
         >
           <GraphiteLogo size={24} />
           <span>Graphite</span>
         </a>
 
-        <nav aria-label="Primary" className="hidden items-center gap-7 md:flex">
+        <nav
+          aria-label="Primary"
+          className="hidden items-center gap-[var(--space-4)] justify-self-center md:col-span-6 md:flex"
+        >
           {[
             { label: 'Features', href: '#features' },
             { label: 'Engine', href: '#engine' },
@@ -94,7 +57,7 @@ export function Navbar({ onScrollTo }: NavbarProps) {
                 e.preventDefault();
                 onScrollTo(item.href);
               }}
-              className="text-[13.5px] font-medium text-[#999999] transition-colors hover:text-[#dcddde] whitespace-nowrap shrink-0"
+              className="ui-interactive-scroll shrink-0 rounded-sm text-[length:var(--text-label)] font-normal leading-[var(--leading-label)] text-[var(--g-muted)] hover:text-[var(--g-text)] whitespace-nowrap"
             >
               {item.label}
             </a>
@@ -105,7 +68,7 @@ export function Navbar({ onScrollTo }: NavbarProps) {
           href="https://github.com/ishatxt/graphite"
           target="_blank"
           rel="noreferrer"
-          className="shrink-0 text-[13.5px] font-medium text-[#999999] transition-colors hover:text-[#dcddde] whitespace-nowrap"
+          className="ui-interactive-scroll col-span-2 shrink-0 justify-self-end rounded-sm text-[length:var(--text-label)] font-normal leading-[var(--leading-label)] text-[var(--g-muted)] hover:text-[var(--g-text)] whitespace-nowrap md:col-span-3"
         >
           GitHub
         </a>

@@ -24,7 +24,34 @@
     />
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root">
+      <main class="site-grid" style="min-height:100svh;align-items:center;padding-block:96px 48px;">
+        <div style="grid-column:1 / -1;max-width:746px;">
+          <h1 style="margin:0;font-size:clamp(2.25rem,6vw,4.5rem);font-weight:700;line-height:1.05;letter-spacing:-0.03em;color:#e6e4ee;">
+            Local-First Thinking.<br />Native Rust Speed.
+          </h1>
+          <p style="margin:24px 0 0;max-width:65ch;font-size:1rem;line-height:1.5;color:#9d97b0;">
+            The blazing-fast, local-first Markdown knowledge base forged in pure Rust.
+          </p>
+          <div style="margin-top:48px;display:flex;flex-direction:column;align-items:flex-start;gap:16px;">
+            <a
+              href="https://github.com/ishatxt/graphite/releases/latest"
+              style="display:inline-flex;align-items:center;border-radius:8px;background:#a882ff;padding:16px 24px;font-size:1rem;font-weight:600;line-height:1.5;color:#131217;text-decoration:none;"
+            >
+              Download Graphite
+            </a>
+            <a
+              href="https://github.com/ishatxt/graphite"
+              target="_blank"
+              rel="noreferrer"
+              style="font-size:0.8125rem;line-height:1.4;color:#9d97b0;text-decoration:underline;text-underline-offset:4px;"
+            >
+              View on GitHub
+            </a>
+          </div>
+        </div>
+      </main>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

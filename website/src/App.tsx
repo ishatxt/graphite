@@ -1,19 +1,17 @@
-import { useCallback, useEffect, useMemo, useRef, type PointerEvent } from 'react';
-import gsap from 'gsap';
-import { ScrollTrigger } from 'gsap/ScrollTrigger';
-import Lenis from 'lenis';
-import { Download } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { AlertCircle, Check, Download, Loader2 } from 'lucide-react';
 import { AppShowcaseFrame, THEME_PALETTES } from './components/AppShowcaseFrame';
 import { CompetitorComparison } from './components/CompetitorComparison';
 import { DownloadSection } from './components/DownloadSection';
 import { EngineBenchmarks } from './components/EngineBenchmarks';
 import { Footer } from './components/Footer';
+import { GridOverlay } from './components/GridOverlay';
 import { HeroGraphCanvas } from './components/HeroGraphCanvas';
+import { HeroVisual } from './components/HeroVisual';
 import { Navbar } from './components/Navbar';
-import { PinnedFeatures } from './components/PinnedFeatures';
+import { PILLARS, PinnedFeatures } from './components/PinnedFeatures';
 import { ThemePlayground } from './components/ThemePlayground';
-
-gsap.registerPlugin(ScrollTrigger);
+import { useScrollChoreography } from './lib/useScrollChoreography';
 
 type DetectedOS = 'linux' | 'macos' | 'windows';
 
@@ -31,204 +29,203 @@ const OS_LABELS: Record<DetectedOS, string> = {
   windows: 'Download for Windows',
 };
 
+const HERO_LINES = ['Local-First Thinking.', 'Native Rust Speed.'] as const;
+const HERO_HEADLINE_TEXT = HERO_LINES.join(' ');
+const LETTER_STEP_MS = 28;
+const SECOND_LINE_OFFSET_MS = 120;
+
+function renderSplitLine(text: string, baseDelayMs: number) {
+  let charIndex = 0;
+  const words = text.split(' ');
+  return words.map((word, wordIdx) => (
+    <span key={`${word}-${wordIdx}`}>
+      <span className="inline-block whitespace-nowrap">
+        {Array.from(word).map((char, idx) => {
+          const delayMs = baseDelayMs + charIndex * LETTER_STEP_MS;
+          charIndex += 1;
+          return (
+            <span
+              key={`${wordIdx}-${idx}`}
+              className="hero-letter"
+              style={{ '--reveal-delay': `${delayMs}ms` } as CSSProperties}
+            >
+              {char}
+            </span>
+          );
+        })}
+      </span>
+      {wordIdx < words.length - 1 ? ' ' : null}
+    </span>
+  ));
+}
+
+type ButtonStatus = 'idle' | 'loading' | 'success' | 'error';
+
 export default function App() {
-  const heroRef = useRef<HTMLElement>(null);
-  const showcaseRef = useRef<HTMLDivElement>(null);
-  const ctaRef = useRef<HTMLButtonElement>(null);
-  const lenisRef = useRef<Lenis | null>(null);
+  const [activePillar, setActivePillar] = useState(0);
+  const [ctaState, setCtaState] = useState<ButtonStatus>('idle');
+  const ctaTimerRef = useRef<number | null>(null);
   const detectedOS = useMemo(() => detectOS(), []);
 
+  useScrollChoreography({
+    onPinnedIndexChange: setActivePillar,
+    pinnedCount: PILLARS.length,
+  });
+
   useEffect(() => {
-    const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    if (reducedMotion) return;
-
-    const lenis = new Lenis({
-      duration: 1.08,
-      easing: (t) => Math.min(1, 1.001 - Math.pow(2, -10 * t)),
-      smoothWheel: true,
-    });
-    lenisRef.current = lenis;
-
-    lenis.on('scroll', ScrollTrigger.update);
-
-    const tick = (time: number) => {
-      lenis.raf(time * 1000);
-    };
-    gsap.ticker.add(tick);
-    gsap.ticker.lagSmoothing(0);
-
     return () => {
-      gsap.ticker.remove(tick);
-      lenis.destroy();
-      lenisRef.current = null;
-    };
-  }, []);
-
-  useEffect(() => {
-    const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    if (reducedMotion) return;
-
-    const ctx = gsap.context(() => {
-      // Staggered hero entrance reveal
-      gsap.from('[data-hero-reveal]', {
-        y: 26,
-        opacity: 0,
-        duration: 0.85,
-        stagger: 0.1,
-        ease: 'power3.out',
-        clearProps: 'transform,opacity',
-      });
-
-      // 3D App Showcase scrub reveal
-      if (showcaseRef.current) {
-        gsap.fromTo(
-          showcaseRef.current,
-          {
-            rotateX: 16,
-            scale: 0.94,
-            y: 24,
-            transformOrigin: 'center top',
-          },
-          {
-            rotateX: 0,
-            scale: 1,
-            y: 0,
-            ease: 'none',
-            scrollTrigger: {
-              trigger: showcaseRef.current,
-              start: 'top 92%',
-              end: 'center 52%',
-              scrub: 1,
-            },
-          },
-        );
+      if (ctaTimerRef.current !== null) {
+        window.clearTimeout(ctaTimerRef.current);
       }
-    }, heroRef);
-
-    return () => ctx.revert();
+    };
   }, []);
 
   const handleScrollTo = useCallback((selector: string) => {
+    const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const behavior: ScrollBehavior = reducedMotion ? 'auto' : 'smooth';
+
     if (selector === '#top') {
-      if (lenisRef.current) {
-        lenisRef.current.scrollTo(0, { duration: 1 });
-      } else {
-        window.scrollTo({ top: 0, behavior: 'smooth' });
-      }
-      return;
+      window.scrollTo({ top: 0, behavior });
+      return true;
     }
 
     const target = document.querySelector<HTMLElement>(selector);
-    if (!target) return;
-
-    if (lenisRef.current) {
-      lenisRef.current.scrollTo(target, { offset: -12, duration: 1.05 });
-    } else {
-      target.scrollIntoView({ behavior: 'smooth' });
-    }
+    if (!target) return false;
+    target.scrollIntoView({ behavior, block: 'start' });
+    return true;
   }, []);
 
-  const handleMagneticMove = (e: PointerEvent<HTMLButtonElement>) => {
-    const btn = ctaRef.current;
-    if (!btn) return;
+  const handleHeroDownloadClick = useCallback(() => {
+    if (ctaState === 'loading') return;
+    if (ctaTimerRef.current !== null) {
+      window.clearTimeout(ctaTimerRef.current);
+    }
+    setCtaState('loading');
+    const ok = handleScrollTo('#download');
     const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    if (reducedMotion) return;
-
-    const rect = btn.getBoundingClientRect();
-    const x = (e.clientX - (rect.left + rect.width / 2)) * 0.22;
-    const y = (e.clientY - (rect.top + rect.height / 2)) * 0.22;
-    gsap.to(btn, { x, y, duration: 0.28, ease: 'power2.out' });
-  };
-
-  const handleMagneticLeave = () => {
-    const btn = ctaRef.current;
-    if (!btn) return;
-    gsap.to(btn, { x: 0, y: 0, duration: 0.45, ease: 'elastic.out(1, 0.5)' });
-  };
+    const settleMs = reducedMotion ? 120 : 420;
+    ctaTimerRef.current = window.setTimeout(() => {
+      setCtaState(ok ? 'success' : 'error');
+      ctaTimerRef.current = window.setTimeout(() => {
+        setCtaState('idle');
+      }, 1800);
+    }, settleMs);
+  }, [ctaState, handleScrollTo]);
 
   return (
-    <div id="top" className="min-h-screen bg-[#141416] text-[#dcddde]">
+    <div id="top" className="relative min-h-screen bg-[#131217] text-[var(--g-text)]">
+      {/* GPU-composited light backdrop overlay driven purely by scroll opacity (0 = dark, 1 = light) */}
+      <div
+        data-scroll-light-layer
+        aria-hidden="true"
+        className="pointer-events-none fixed inset-0 z-0 bg-[#f6f5fa]"
+        style={{ opacity: 0 }}
+      />
+
       <Navbar onScrollTo={handleScrollTo} />
 
-      <main>
+      <main className="relative z-10">
         {/* Hero Section */}
-        <section
-          ref={heroRef}
-          className="relative overflow-hidden"
-        >
-          {/* Interactive Force-Directed Canvas Background */}
-          <HeroGraphCanvas />
-
-          {/* Subtle radial hero vignette */}
+        <section className="relative overflow-x-clip">
+          {/* Layer 1 (Background): moves slower than scroll (transform only) */}
           <div
+            data-parallax="bg"
             aria-hidden="true"
             className="pointer-events-none absolute inset-0"
-            style={{
-              background:
-                'radial-gradient(620px circle at 50% 42%, rgba(124, 58, 237, 0.08), transparent 68%), linear-gradient(180deg, rgba(20,20,22,0.18) 0%, #141416 96%)',
-            }}
-          />
+          >
+            <HeroGraphCanvas />
+          </div>
 
-          <div className="relative z-10 mx-auto flex min-h-[100svh] max-w-[1200px] flex-col items-center justify-center px-6 pt-24 pb-16 text-center">
-            <h1
-              data-hero-reveal
-              className="mx-auto max-w-4xl text-[36px] font-bold leading-[1.08] tracking-[-0.03em] text-[#f4f4f6] sm:text-[54px] md:text-[72px]"
-            >
-              Local-First Thinking.
-              <br />
-              Native Rust Speed.
-            </h1>
-
-            <p
-              data-hero-reveal
-              className="mx-auto mt-6 max-w-2xl text-[16px] leading-relaxed text-[#999999] md:text-[18px]"
-            >
-              The blazing-fast, local-first Markdown knowledge base forged in pure Rust.
-            </p>
-
+          <div className="site-grid relative z-10 min-h-[100svh] items-center gap-y-[var(--space-4)] pt-[var(--space-6)] pb-[var(--space-5)] md:gap-y-[var(--space-5)]">
+            {/* Layer 2 (Content): moves at normal scroll speed */}
             <div
-              data-hero-reveal
-              className="mt-10 flex flex-col items-center gap-4"
+              data-parallax="content"
+              className="col-span-4 flex flex-col items-start text-left md:col-span-7"
             >
-              <button
-                ref={ctaRef}
-                type="button"
-                onClick={() => handleScrollTo('#download')}
-                onPointerMove={handleMagneticMove}
-                onPointerLeave={handleMagneticLeave}
-                className="inline-flex items-center gap-2 rounded-lg bg-[#7c3aed] px-7 py-3.5 text-[15px] font-semibold text-white shadow-[0_12px_32px_-12px_rgba(124,58,237,0.75)] transition-colors hover:bg-[#6d28d9]"
+              <h1
+                aria-label={HERO_HEADLINE_TEXT}
+                className="text-[length:var(--text-display)] font-bold leading-[var(--leading-display)] tracking-[var(--tracking-display)] text-[var(--g-text)]"
               >
-                <Download size={16} />
-                <span>{OS_LABELS[detectedOS]}</span>
-              </button>
+                <span aria-hidden="true">
+                  {renderSplitLine(HERO_LINES[0], 0)}
+                  <br />
+                  {renderSplitLine(HERO_LINES[1], SECOND_LINE_OFFSET_MS)}
+                </span>
+              </h1>
 
-              <a
-                href="https://github.com/ishatxt/graphite"
-                target="_blank"
-                rel="noreferrer"
-                className="text-[13.5px] font-medium text-[#999999] underline decoration-[#444444] underline-offset-4 transition-colors hover:text-[#dcddde] hover:decoration-[#777777]"
-              >
-                View on GitHub
-              </a>
+              <p className="hero-reveal-sentence measure-65 mt-[var(--space-4)] text-[length:var(--text-body)] leading-[var(--leading-body)] tracking-[var(--tracking-body)] text-[var(--g-muted)]">
+                The blazing-fast, local-first Markdown knowledge base forged in pure Rust.
+              </p>
+
+              <div className="hero-reveal-cta mt-[var(--space-5)] flex flex-col items-start gap-[var(--space-3)]">
+                <button
+                  type="button"
+                  aria-label={OS_LABELS[detectedOS]}
+                  aria-busy={ctaState === 'loading'}
+                  aria-live="polite"
+                  data-state={ctaState}
+                  onClick={handleHeroDownloadClick}
+                  className="ui-interactive inline-flex items-center gap-[var(--space-2)] rounded-lg bg-[var(--g-accent)] px-[var(--space-4)] py-[var(--space-3)] text-[length:var(--text-body)] font-semibold leading-[var(--leading-body)] text-[var(--g-on-accent)] hover:opacity-90"
+                >
+                  {ctaState === 'loading' ? (
+                    <>
+                      <Loader2 size={16} className="animate-spin" />
+                      <span>Opening…</span>
+                    </>
+                  ) : ctaState === 'success' ? (
+                    <>
+                      <Check size={16} />
+                      <span>Ready below</span>
+                    </>
+                  ) : ctaState === 'error' ? (
+                    <>
+                      <AlertCircle size={16} />
+                      <span>Unavailable</span>
+                    </>
+                  ) : (
+                    <>
+                      <Download size={16} className="ui-arrow-down" />
+                      <span>{OS_LABELS[detectedOS]}</span>
+                    </>
+                  )}
+                </button>
+
+                <a
+                  href="https://github.com/ishatxt/graphite"
+                  target="_blank"
+                  rel="noreferrer"
+                  className="ui-interactive-scroll rounded-sm text-[length:var(--text-label)] font-normal leading-[var(--leading-label)] text-[var(--g-muted)] underline decoration-[var(--g-line)] underline-offset-4 hover:text-[var(--g-text)] hover:decoration-[var(--g-muted)]"
+                >
+                  View on GitHub
+                </a>
+              </div>
+            </div>
+
+            {/* Layer 3 (Foreground): moves faster than scroll (transform only) */}
+            <div
+              data-parallax="fg"
+              className="col-span-4 flex items-center justify-center md:col-span-5 md:justify-end"
+            >
+              <HeroVisual />
             </div>
           </div>
 
-          <div className="relative z-10 mx-auto max-w-[1200px] px-6 pb-20 text-center md:pb-28">
-            <p className="mx-auto max-w-2xl text-[16px] leading-relaxed text-[#999999] md:text-[17px]">
-              Plain <code className="font-mono-tabular text-[#dadada]">.md</code> ownership on your
+          <div className="site-grid relative z-10 pb-[var(--space-6)]">
+            <p className="measure-65 col-span-4 text-[length:var(--text-body)] leading-[var(--leading-body)] text-[var(--g-muted)] md:col-span-8">
+              Plain <code className="font-accent text-[var(--g-text)]">.md</code> ownership on your
               disk, zero Electron bloat, and a native GPU graph view.
             </p>
 
-            {/* Interactive 3D App Showcase Frame */}
-            <div className="showcase-perspective mx-auto mt-10 max-w-[1060px] md:mt-12">
-              <div ref={showcaseRef} style={{ willChange: 'transform' }}>
+            {/* Interactive App Showcase Frame */}
+            <div className="col-span-4 mt-[var(--space-4)] md:col-span-12">
+              <div data-showcase-scroll>
                 <AppShowcaseFrame theme={THEME_PALETTES[0]} interactiveNoteSwitch />
               </div>
             </div>
           </div>
         </section>
 
-        <PinnedFeatures />
+        <PinnedFeatures activeIndex={activePillar} onSelectIndex={setActivePillar} />
         <ThemePlayground />
         <EngineBenchmarks />
         <CompetitorComparison />
@@ -236,6 +233,7 @@ export default function App() {
       </main>
 
       <Footer onScrollTo={handleScrollTo} />
+      <GridOverlay />
     </div>
   );
 }

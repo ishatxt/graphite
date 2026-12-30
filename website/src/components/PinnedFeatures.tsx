@@ -1,6 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
-import gsap from 'gsap';
-import { ScrollTrigger } from 'gsap/ScrollTrigger';
+import { useState } from 'react';
 import {
   ChevronDown,
   ChevronRight,
@@ -12,8 +10,6 @@ import {
   SlidersHorizontal,
 } from 'lucide-react';
 
-gsap.registerPlugin(ScrollTrigger);
-
 interface Pillar {
   num: string;
   title: string;
@@ -21,7 +17,7 @@ interface Pillar {
   highlights: string[];
 }
 
-const PILLARS: Pillar[] = [
+export const PILLARS: Pillar[] = [
   {
     num: '01',
     title: 'Live Preview + Outliner',
@@ -57,64 +53,64 @@ function PillarPreview({ activeIndex }: { activeIndex: number }) {
 
   if (activeIndex === 0) {
     return (
-      <div className="rounded-xl border border-[#333333] bg-[#1e1e1e] p-6">
-        <div className="mb-4 flex items-center justify-between border-b border-[#2a2a2d] pb-3">
-          <div className="flex items-center gap-2 text-[12px] font-medium text-[#dcddde]">
-            <FileCode2 size={14} className="text-[#a882ff]" />
+      <div className="ui-card rounded-xl border border-[var(--g-line)] p-[var(--space-4)]">
+        <div className="mb-[var(--space-3)] flex items-center justify-between border-b border-[var(--g-line)] pb-[var(--space-3)]">
+          <div className="flex items-center gap-[var(--space-2)] text-[length:var(--text-label)] font-semibold leading-[var(--leading-label)] text-[var(--g-text)]">
+            <FileCode2 size={14} className="text-[var(--g-muted)]" />
             <span>Journal/2026-12-24.md</span>
           </div>
-          <span className="font-mono-tabular text-[11px] text-[#666666]">YAML · 3 props</span>
+          <span className="tabular-nums text-[length:var(--text-label)] leading-[var(--leading-label)] text-[var(--g-muted)]">YAML · 3 props</span>
         </div>
 
-        <div className="mb-4 rounded-md border border-[#2f2f34] bg-[#242426] p-3 font-mono-tabular text-[11.5px] text-[#999999]">
-          <div className="flex justify-between py-0.5">
-            <span className="text-[#666666]">tags</span>
-            <span className="text-[#a882ff]">[daily, architecture]</span>
+        <div className="mb-[var(--space-3)] rounded-md border border-[var(--g-line)] p-[var(--space-3)] tabular-nums text-[length:var(--text-label)] leading-[var(--leading-label)] text-[var(--g-muted)]">
+          <div className="flex justify-between py-[var(--space-1)]">
+            <span className="text-[var(--g-muted)]">tags</span>
+            <span className="text-[var(--g-text)]">[daily, architecture]</span>
           </div>
-          <div className="flex justify-between py-0.5">
-            <span className="text-[#666666]">status</span>
-            <span className="text-[#dcddde]">in-progress</span>
+          <div className="flex justify-between py-[var(--space-1)]">
+            <span className="text-[var(--g-muted)]">status</span>
+            <span className="text-[var(--g-text)]">in-progress</span>
           </div>
         </div>
 
-        <div className="space-y-2.5 text-[13.5px]">
+        <div className="space-y-[var(--space-2)] text-[length:var(--text-label)] leading-[var(--leading-label)]">
           <button
             type="button"
             onClick={() => setFolded((v) => !v)}
-            className="flex w-full items-center gap-2 text-left text-[#dcddde] hover:text-white"
+            className="ui-interactive flex w-full origin-left items-center gap-[var(--space-2)] rounded-sm text-left text-[var(--g-text)] hover:opacity-85"
           >
             {folded ? (
-              <ChevronRight size={14} className="text-[#a882ff]" />
+              <ChevronRight size={14} className="ui-arrow text-[var(--g-muted)]" />
             ) : (
-              <ChevronDown size={14} className="text-[#a882ff]" />
+              <ChevronDown size={14} className="ui-arrow-down text-[var(--g-muted)]" />
             )}
-            <span className="font-medium">Release v0.4 planning notes</span>
-            <span className="ml-auto font-mono-tabular text-[10.5px] text-[#666666]">
+            <span className="font-semibold">Release v0.4 planning notes</span>
+            <span className="ml-auto tabular-nums text-[length:var(--text-label)] text-[var(--g-muted)]">
               {folded ? '3 folded' : 'click to fold'}
             </span>
           </button>
 
           {!folded && (
-            <div className="ml-2 space-y-2 border-l border-[#333333] pl-4">
-              <div className="flex items-center gap-2.5">
-                <span className="font-mono-tabular rounded border border-[#333333] bg-[#262626] px-1.5 py-0.5 text-[10px] font-semibold text-[#a882ff]">
+            <div className="ml-[var(--space-2)] space-y-[var(--space-2)] pl-[var(--space-3)]">
+              <div className="flex items-center gap-[var(--space-2)]">
+                <span className="tabular-nums rounded border border-[var(--g-line)] px-[var(--space-2)] py-[var(--space-1)] text-[length:var(--text-label)] font-semibold text-[var(--g-muted)]">
                   DONE
                 </span>
-                <span className="text-[#666666] line-through">
+                <span className="text-[var(--g-muted)] line-through">
                   Benchmark [[vault_index]] startup latency
                 </span>
               </div>
-              <div className="flex items-center gap-2.5">
-                <span className="font-mono-tabular rounded border border-[#7c3aed]/50 bg-[#7c3aed]/15 px-1.5 py-0.5 text-[10px] font-semibold text-[#a882ff]">
+              <div className="flex items-center gap-[var(--space-2)]">
+                <span className="tabular-nums rounded border border-[var(--g-accent)] px-[var(--space-2)] py-[var(--space-1)] text-[length:var(--text-label)] font-semibold text-[var(--g-accent)]">
                   DOING
                 </span>
-                <span className="text-[#dadada]">Finalize TOML theme hot-reload</span>
+                <span className="text-[var(--g-text)]">Finalize TOML theme hot-reload</span>
               </div>
-              <div className="flex items-center gap-2.5">
-                <span className="font-mono-tabular rounded border border-[#333333] bg-[#262626] px-1.5 py-0.5 text-[10px] font-semibold text-[#999999]">
+              <div className="flex items-center gap-[var(--space-2)]">
+                <span className="tabular-nums rounded border border-[var(--g-line)] px-[var(--space-2)] py-[var(--space-1)] text-[length:var(--text-label)] font-semibold text-[var(--g-muted)]">
                   TODO
                 </span>
-                <span className="text-[#999999]">Publish release notes with [[Changelog]]</span>
+                <span className="text-[var(--g-muted)]">Publish release notes with [[Changelog]]</span>
               </div>
             </div>
           )}
@@ -125,17 +121,17 @@ function PillarPreview({ activeIndex }: { activeIndex: number }) {
 
   if (activeIndex === 1) {
     return (
-      <div className="rounded-xl border border-[#333333] bg-[#1e1e1e] p-6">
-        <div className="mb-3 flex items-center justify-between border-b border-[#2a2a2d] pb-3">
-          <div className="flex items-center gap-2 text-[12px] font-medium text-[#dcddde]">
-            <GitFork size={14} className="text-[#a882ff]" />
+      <div className="ui-card rounded-xl border border-[var(--g-line)] p-[var(--space-4)]">
+        <div className="mb-[var(--space-3)] flex items-center justify-between border-b border-[var(--g-line)] pb-[var(--space-3)]">
+          <div className="flex items-center gap-[var(--space-2)] text-[length:var(--text-label)] font-semibold leading-[var(--leading-label)] text-[var(--g-text)]">
+            <GitFork size={14} className="text-[var(--g-muted)]" />
             <span>Global Knowledge Graph</span>
           </div>
-          <span className="font-mono-tabular text-[11px] text-[#666666]">Depth 2 · 60fps</span>
+          <span className="tabular-nums text-[length:var(--text-label)] leading-[var(--leading-label)] text-[var(--g-muted)]">Depth 2 · 60fps</span>
         </div>
 
         <svg viewBox="0 0 420 220" className="h-[220px] w-full">
-          <g stroke="#333333" strokeWidth="1.2">
+          <g stroke="var(--g-line)" strokeWidth="1.2">
             <line x1="210" y1="108" x2="105" y2="62" />
             <line x1="210" y1="108" x2="318" y2="58" />
             <line x1="210" y1="108" x2="122" y2="168" />
@@ -146,22 +142,17 @@ function PillarPreview({ activeIndex }: { activeIndex: number }) {
             <line x1="318" y1="58" x2="372" y2="112" />
             <line x1="318" y1="58" x2="306" y2="166" />
           </g>
-          <g stroke="#7c3aed" strokeOpacity="0.45" strokeWidth="1.4">
-            <line x1="210" y1="108" x2="318" y2="58" />
-            <line x1="210" y1="108" x2="105" y2="62" />
-          </g>
-          <circle cx="210" cy="108" r="24" fill="#7c3aed" opacity="0.16" />
-          <circle cx="210" cy="108" r="10" fill="#a882ff" />
-          <circle cx="105" cy="62" r="6.5" fill="#dcddde" />
-          <circle cx="318" cy="58" r="7" fill="#a882ff" opacity="0.9" />
-          <circle cx="122" cy="168" r="5.5" fill="#999999" />
-          <circle cx="306" cy="166" r="5.5" fill="#999999" />
-          <circle cx="210" cy="38" r="5" fill="#7c3aed" />
-          <circle cx="52" cy="120" r="4" fill="#666666" />
-          <circle cx="372" cy="112" r="4" fill="#666666" />
+          <circle cx="210" cy="108" r="10" fill="var(--g-accent)" />
+          <circle cx="105" cy="62" r="6.5" fill="var(--g-text)" />
+          <circle cx="318" cy="58" r="7" fill="var(--g-text)" />
+          <circle cx="122" cy="168" r="5.5" fill="var(--g-muted)" />
+          <circle cx="306" cy="166" r="5.5" fill="var(--g-muted)" />
+          <circle cx="210" cy="38" r="5" fill="var(--g-muted)" />
+          <circle cx="52" cy="120" r="4" fill="var(--g-line)" />
+          <circle cx="372" cy="112" r="4" fill="var(--g-line)" />
 
-          <g fontFamily="JetBrains Mono, monospace" fontSize="10.5" fill="#999999">
-            <text x="225" y="112" fill="#dcddde">
+          <g fontFamily="Plus Jakarta Sans, sans-serif" fontSize="11" fill="var(--g-muted)">
+            <text x="225" y="112" fill="var(--g-text)">
               Rust Core
             </text>
             <text x="58" y="48">vault_core</text>
@@ -171,9 +162,9 @@ function PillarPreview({ activeIndex }: { activeIndex: number }) {
           </g>
         </svg>
 
-        <div className="mt-2 flex items-center justify-between border-t border-[#2a2a2d] pt-3 font-mono-tabular text-[11px] text-[#999999]">
+        <div className="mt-[var(--space-2)] flex items-center justify-between border-t border-[var(--g-line)] pt-[var(--space-3)] tabular-nums text-[length:var(--text-label)] leading-[var(--leading-label)] text-[var(--g-muted)]">
           <span>14 Linked Mentions</span>
-          <span className="text-[#a882ff]">3 Unlinked Detected</span>
+          <span className="text-[var(--g-text)]">3 Unlinked Detected</span>
         </div>
       </div>
     );
@@ -187,32 +178,32 @@ function PillarPreview({ activeIndex }: { activeIndex: number }) {
       { label: 'Command: Open Local Graph', sub: 'Workspace · Split right pane', key: 'Ctrl+G' },
     ];
     return (
-      <div className="rounded-xl border border-[#333333] bg-[#1e1e1e] p-5">
-        <div className="mb-3 flex items-center gap-2.5 rounded-lg border border-[#7c3aed]/50 bg-[#141416] px-3.5 py-2.5">
-          <Search size={14} className="text-[#a882ff]" />
-          <span className="flex-1 text-[13.5px] text-[#dcddde]">incremental index</span>
-          <span className="font-mono-tabular flex items-center gap-1 rounded border border-[#333333] bg-[#212121] px-1.5 py-0.5 text-[10px] text-[#999999]">
+      <div className="ui-card rounded-xl border border-[var(--g-line)] p-[var(--space-4)]">
+        <div className="mb-[var(--space-3)] flex items-center gap-[var(--space-2)] rounded-lg border border-[var(--g-line)] px-[var(--space-3)] py-[var(--space-2)]">
+          <Search size={14} className="text-[var(--g-muted)]" />
+          <span className="flex-1 text-[length:var(--text-body)] leading-[var(--leading-body)] text-[var(--g-text)]">incremental index</span>
+          <span className="tabular-nums flex items-center gap-[var(--space-1)] rounded border border-[var(--g-line)] px-[var(--space-2)] py-[var(--space-1)] text-[length:var(--text-label)] leading-[var(--leading-label)] text-[var(--g-muted)]">
             <Command size={10} />O
           </span>
         </div>
 
-        <div className="space-y-1">
+        <div className="space-y-[var(--space-1)]">
           {items.map((row, idx) => (
             <div
               key={row.label}
-              className={`flex items-center justify-between rounded-md px-3 py-2.5 ${
+              className={`flex items-center justify-between rounded-md px-[var(--space-3)] py-[var(--space-2)] ${
                 idx === 0
-                  ? 'border border-[#7c3aed]/35 bg-[#7c3aed]/12 text-[#dcddde]'
-                  : 'border border-transparent text-[#999999]'
+                  ? 'border border-[var(--g-accent)] text-[var(--g-text)]'
+                  : 'border border-transparent text-[var(--g-muted)]'
               }`}
             >
               <div>
-                <div className={`text-[13px] font-medium ${idx === 0 ? 'text-[#dcddde]' : 'text-[#c4c5c8]'}`}>
+                <div className={`text-[length:var(--text-label)] font-semibold leading-[var(--leading-label)] ${idx === 0 ? 'text-[var(--g-text)]' : 'text-[var(--g-muted)]'}`}>
                   {row.label}
                 </div>
-                <div className="text-[11px] text-[#666666]">{row.sub}</div>
+                <div className="text-[length:var(--text-label)] leading-[var(--leading-label)] text-[var(--g-muted)]">{row.sub}</div>
               </div>
-              <span className="font-mono-tabular text-[11px] text-[#a882ff]">{row.key}</span>
+              <span className={`tabular-nums text-[length:var(--text-label)] leading-[var(--leading-label)] ${idx === 0 ? 'text-[var(--g-accent)]' : 'text-[var(--g-muted)]'}`}>{row.key}</span>
             </div>
           ))}
         </div>
@@ -221,119 +212,95 @@ function PillarPreview({ activeIndex }: { activeIndex: number }) {
   }
 
   return (
-    <div className="rounded-xl border border-[#333333] bg-[#1c1c1c] p-6">
-      <div className="mb-4 flex items-center justify-between border-b border-[#2a2a2d] pb-3">
-        <div className="flex items-center gap-2 text-[12px] font-medium text-[#dadada]">
-          <Palette size={14} className="text-[#a882ff]" />
+    <div className="ui-card rounded-xl border border-[var(--g-line)] p-[var(--space-4)]">
+      <div className="mb-[var(--space-3)] flex items-center justify-between border-b border-[var(--g-line)] pb-[var(--space-3)]">
+        <div className="flex items-center gap-[var(--space-2)] text-[length:var(--text-label)] font-semibold leading-[var(--leading-label)] text-[var(--g-text)]">
+          <Palette size={14} className="text-[var(--g-muted)]" />
           <span>.vault/themes/graphite-dark.toml</span>
         </div>
-        <span className="font-mono-tabular text-[11px] text-[#a882ff]">Hot Reloading</span>
+        <span className="tabular-nums text-[length:var(--text-label)] leading-[var(--leading-label)] text-[var(--g-accent)]">Hot Reloading</span>
       </div>
 
-      <pre className="font-mono-tabular overflow-x-auto rounded-lg border border-[#2a2a2d] bg-[#141416] p-4 text-[12px] leading-relaxed text-[#999999]">
+      <pre className="tabular-nums overflow-x-auto rounded-lg border border-[var(--g-line)] p-[var(--space-3)] text-[length:var(--text-label)] leading-[var(--leading-body)] text-[var(--g-muted)]">
         <code>
-          <span className="text-[#a882ff]">[palette]</span>{'\n'}
-          <span className="text-[#dadada]">bg_primary</span> = <span className="text-[#88c0d0]">&quot;#1c1c1c&quot;</span>{'\n'}
-          <span className="text-[#dadada]">accent</span>     = <span className="text-[#a882ff]">&quot;#a882ff&quot;</span>{'\n'}
-          <span className="text-[#dadada]">text</span>       = <span className="text-[#88c0d0]">&quot;#dadada&quot;</span>{'\n\n'}
-          <span className="text-[#a882ff]">[metrics]</span>{'\n'}
-          <span className="text-[#dadada]">font_size</span>  = <span className="text-[#88c0d0]">16.0</span>{'\n'}
-          <span className="text-[#dadada]">line_width</span> = <span className="text-[#88c0d0]">700.0</span>
+          <span className="text-[var(--g-text)]">[palette]</span>{'\n'}
+          <span className="text-[var(--g-text)]">bg_primary</span> = <span>&quot;#131217&quot;</span>{'\n'}
+          <span className="text-[var(--g-text)]">accent</span>     = <span>&quot;#a882ff&quot;</span>{'\n'}
+          <span className="text-[var(--g-text)]">text</span>       = <span>&quot;#e6e4ee&quot;</span>{'\n\n'}
+          <span className="text-[var(--g-text)]">[metrics]</span>{'\n'}
+          <span className="text-[var(--g-text)]">font_size</span>  = <span>16.0</span>{'\n'}
+          <span className="text-[var(--g-text)]">line_width</span> = <span>700.0</span>
         </code>
       </pre>
 
-      <div className="mt-4 flex items-center justify-between border-t border-[#2a2a2d] pt-3 text-[12px] text-[#999999]">
-        <span className="flex items-center gap-1.5">
-          <SlidersHorizontal size={13} className="text-[#a882ff]" />
+      <div className="mt-[var(--space-3)] flex items-center justify-between border-t border-[var(--g-line)] pt-[var(--space-3)] text-[length:var(--text-label)] leading-[var(--leading-label)] text-[var(--g-muted)]">
+        <span className="flex items-center gap-[var(--space-2)]">
+          <SlidersHorizontal size={13} className="text-[var(--g-muted)]" />
           <span>Native TOML theme tokens reload in real time</span>
         </span>
-        <span className="font-mono-tabular text-[11px] text-[#666666]">0ms reload</span>
+        <span className="tabular-nums text-[length:var(--text-label)] text-[var(--g-muted)]">0ms reload</span>
       </div>
     </div>
   );
 }
 
-export function PinnedFeatures() {
-  const sectionRef = useRef<HTMLElement>(null);
-  const [activeIndex, setActiveIndex] = useState(0);
+interface PinnedFeaturesProps {
+  activeIndex: number;
+  onSelectIndex: (index: number) => void;
+}
 
-  useEffect(() => {
-    const section = sectionRef.current;
-    if (!section) return;
-
-    const mm = gsap.matchMedia();
-
-    mm.add('(min-width: 1024px) and (prefers-reduced-motion: no-preference)', () => {
-      ScrollTrigger.create({
-        trigger: section,
-        start: 'top top',
-        end: '+=220%',
-        pin: true,
-        scrub: 0.35,
-        onUpdate: (self) => {
-          const next = Math.min(
-            PILLARS.length - 1,
-            Math.floor(self.progress * PILLARS.length),
-          );
-          setActiveIndex((prev) => (prev === next ? prev : next));
-        },
-      });
-    });
-
-    return () => mm.revert();
-  }, []);
-
-  const current = PILLARS[activeIndex];
+export function PinnedFeatures({ activeIndex, onSelectIndex }: PinnedFeaturesProps) {
+  const current = PILLARS[activeIndex] ?? PILLARS[0];
 
   return (
     <section
       id="features"
-      ref={sectionRef}
-      className="relative border-t border-[#232327] bg-[#141416]"
+      data-pinned-track
+      className="pinned-track border-t border-[var(--g-line)]"
     >
-      <div className="mx-auto flex min-h-screen max-w-[1200px] flex-col justify-center px-6 py-24 lg:py-16">
-        <div className="mb-10 max-w-xl">
-          <p className="font-mono-tabular mb-3 text-[12px] font-medium tracking-wider text-[#a882ff] uppercase">
-            Core Capabilities
-          </p>
-          <h2 className="text-[32px] font-bold tracking-tight text-[#dcddde] md:text-[42px] md:leading-[1.12]">
-            Engineered for deep, uninterrupted thinking.
-          </h2>
-        </div>
+      <div className="pinned-stage">
+        <div className="site-grid w-full content-center gap-y-[var(--space-3)] pt-[var(--space-6)] pb-[var(--space-4)] md:gap-y-[var(--space-5)] md:py-[var(--space-5)]">
+          <div className="col-span-4 md:col-span-8">
+            <p className="mb-[var(--space-1)] text-[length:var(--text-label)] font-semibold leading-[var(--leading-label)] tracking-[var(--tracking-label)] text-[var(--g-muted)] uppercase md:mb-[var(--space-3)]">
+              Core Capabilities
+            </p>
+            <h2 className="measure-65 text-[length:var(--text-h2)] font-bold leading-[var(--leading-heading)] tracking-[var(--tracking-heading)] text-[var(--g-text)]">
+              Engineered for deep, uninterrupted thinking.
+            </h2>
+          </div>
 
-        <div className="grid items-center gap-10 lg:grid-cols-[1fr_1.1fr] lg:gap-14">
           {/* Pillar list */}
-          <div className="divide-y divide-[#252529] border-y border-[#252529]">
+          <div className="col-span-4 self-center divide-y divide-[var(--g-line)] border-y border-[var(--g-line)] md:col-span-12 lg:col-span-5">
             {PILLARS.map((pillar, idx) => {
               const isActive = idx === activeIndex;
               return (
                 <button
                   key={pillar.num}
                   type="button"
-                  onClick={() => setActiveIndex(idx)}
-                  className="group flex w-full items-start gap-5 py-5 text-left transition-colors"
+                  onClick={() => onSelectIndex(idx)}
+                  className="ui-interactive flex w-full origin-left items-start gap-[var(--space-3)] rounded-sm py-[var(--space-2)] text-left md:gap-[var(--space-4)] md:py-[var(--space-4)]"
                 >
                   <span
-                    className={`font-mono-tabular mt-0.5 text-[12px] font-semibold transition-colors ${
-                      isActive ? 'text-[#a882ff]' : 'text-[#666666] group-hover:text-[#999999]'
+                    className={`tabular-nums mt-[var(--space-1)] text-[length:var(--text-label)] font-semibold leading-[var(--leading-label)] ${
+                      isActive ? 'text-[var(--g-accent)]' : 'text-[var(--g-muted)]'
                     }`}
                   >
                     {pillar.num}
                   </span>
                   <div className="flex-1">
                     <h3
-                      className={`text-[18px] font-semibold tracking-tight transition-colors ${
-                        isActive ? 'text-[#dcddde]' : 'text-[#808086] group-hover:text-[#c4c5c8]'
+                      className={`text-[length:var(--text-h3)] font-bold leading-[var(--leading-heading)] tracking-[var(--tracking-heading)] ${
+                        isActive ? 'text-[var(--g-text)]' : 'text-[var(--g-muted)] group-hover:text-[var(--g-text)]'
                       }`}
                     >
                       {pillar.title}
                     </h3>
                     {isActive && (
-                      <div className="mt-2.5 space-y-3">
-                        <p className="text-[14px] leading-relaxed text-[#999999]">
+                      <div className="mt-[var(--space-1)] space-y-[var(--space-2)] md:mt-[var(--space-2)] md:space-y-[var(--space-3)]">
+                        <p className="measure-65 text-[length:var(--text-label)] leading-[var(--leading-body)] text-[var(--g-muted)] md:text-[length:var(--text-body)]">
                           {pillar.summary}
                         </p>
-                        <div className="flex flex-wrap gap-x-5 gap-y-1.5 font-mono-tabular text-[11.5px] text-[#a882ff]">
+                        <div className="hidden flex-wrap gap-x-[var(--space-4)] gap-y-[var(--space-1)] tabular-nums text-[length:var(--text-label)] leading-[var(--leading-label)] text-[var(--g-text)] md:flex md:gap-y-[var(--space-2)]">
                           {pillar.highlights.map((h) => (
                             <span key={h}>{h}</span>
                           ))}
@@ -347,26 +314,18 @@ export function PinnedFeatures() {
           </div>
 
           {/* Interactive preview pane */}
-          <div className="relative">
-            <div
-              aria-hidden="true"
-              className="pointer-events-none absolute -inset-6 rounded-3xl opacity-40 blur-3xl"
-              style={{
-                background:
-                  'radial-gradient(circle at 50% 50%, rgba(124, 58, 237, 0.24), transparent 68%)',
-              }}
-            />
+          <div className="relative col-span-4 self-center md:col-span-12 lg:col-span-7">
             <div className="relative">
-              <div className="mb-3 flex items-center justify-between font-mono-tabular text-[11.5px] text-[#666666]">
-                <span>
+              <div className="mb-[var(--space-2)] flex items-center justify-between tabular-nums text-[length:var(--text-label)] leading-[var(--leading-label)] text-[var(--g-muted)] md:mb-[var(--space-3)]">
+                <span data-active-step={current.num}>
                   {current.num} / 0{PILLARS.length} · {current.title}
                 </span>
-                <div className="flex items-center gap-1.5">
+                <div className="flex items-center gap-[var(--space-2)]">
                   {PILLARS.map((p, idx) => (
                     <span
                       key={p.num}
-                      className={`h-1 rounded-full transition-all duration-300 ${
-                        idx === activeIndex ? 'w-6 bg-[#a882ff]' : 'w-2 bg-[#333333]'
+                      className={`h-[var(--space-1)] w-[var(--space-4)] origin-left rounded-full transition-transform duration-300 ${
+                        idx === activeIndex ? 'scale-x-100 bg-[var(--g-accent)]' : 'scale-x-50 bg-[var(--g-line)]'
                       }`}
                     />
                   ))}

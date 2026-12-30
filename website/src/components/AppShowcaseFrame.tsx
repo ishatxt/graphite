@@ -30,17 +30,17 @@ export const THEME_PALETTES: ThemePalette[] = [
   {
     id: 'graphite-dark',
     label: 'Graphite Dark',
-    bgPrimary: '#1c1c1c',
-    bgSecondary: '#262626',
-    ribbon: '#212121',
-    border: '#333333',
-    text: '#dadada',
-    muted: '#999999',
-    faint: '#666666',
+    bgPrimary: '#131217',
+    bgSecondary: '#131217',
+    ribbon: '#131217',
+    border: '#2f2c3a',
+    text: '#e6e4ee',
+    muted: '#9d97b0',
+    faint: '#9d97b0',
     accent: '#a882ff',
-    accentSoft: 'rgba(124, 58, 237, 0.16)',
-    glow: 'rgba(124, 58, 237, 0.24)',
-    codeBg: '#232323',
+    accentSoft: 'rgba(168, 130, 255, 0.12)',
+    glow: 'transparent',
+    codeBg: '#131217',
   },
   {
     id: 'graphite-light',
@@ -145,7 +145,6 @@ export function AppShowcaseFrame({
         backgroundColor: theme.bgPrimary,
         borderColor: theme.border,
         color: theme.text,
-        boxShadow: `0 32px 90px -24px rgba(0,0,0,0.68), 0 0 80px -30px ${theme.glow}`,
       }}
     >
       {/* Window chrome */}
@@ -154,18 +153,18 @@ export function AppShowcaseFrame({
         style={{ backgroundColor: theme.ribbon, borderColor: theme.border }}
       >
         <div className="flex items-center gap-2">
-          <span className="h-2.5 w-2.5 rounded-full bg-[#ff5f57]/75" />
-          <span className="h-2.5 w-2.5 rounded-full bg-[#febc2e]/75" />
-          <span className="h-2.5 w-2.5 rounded-full bg-[#28c840]/75" />
+          <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: theme.border }} />
+          <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: theme.border }} />
+          <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: theme.border }} />
         </div>
         <div
-          className="font-mono-tabular text-[11px]"
+          className="tabular-nums text-[length:var(--text-label)] leading-[var(--leading-label)]"
           style={{ color: theme.muted }}
         >
           {activeNote.folder}/{activeNote.title}.md
         </div>
         <div
-          className="font-mono-tabular text-[10.5px]"
+          className="tabular-nums text-[length:var(--text-label)] leading-[var(--leading-label)]"
           style={{ color: theme.faint }}
         >
           Live Preview
@@ -194,12 +193,12 @@ export function AppShowcaseFrame({
           style={{ backgroundColor: theme.bgSecondary, borderColor: theme.border }}
         >
           <div
-            className="mb-2.5 px-1.5 text-[11px] font-semibold"
+            className="mb-2.5 px-1.5 text-[length:var(--text-label)] font-semibold leading-[var(--leading-label)]"
             style={{ color: theme.muted }}
           >
             Personal Vault
           </div>
-          <div className="space-y-0.5 text-[12px]">
+          <div className="space-y-0.5 text-[length:var(--text-label)] leading-[var(--leading-label)]">
             {NOTES.map((n) => {
               const selected = n.id === activeNoteId;
               return (
@@ -207,7 +206,7 @@ export function AppShowcaseFrame({
                   key={n.id}
                   type="button"
                   onClick={() => interactiveNoteSwitch && setActiveNoteId(n.id)}
-                  className="theme-morph flex w-full items-center gap-2 rounded px-2 py-1.5 text-left"
+                  className="ui-interactive flex w-full origin-left items-center gap-2 rounded px-2 py-1.5 text-left hover:opacity-90"
                   style={{
                     backgroundColor: selected ? theme.accentSoft : 'transparent',
                     color: selected ? theme.text : theme.muted,
@@ -238,14 +237,14 @@ export function AppShowcaseFrame({
           </div>
 
           <div
-            className="mt-6 border-t pt-3 text-[11px]"
+            className="mt-6 border-t pt-3 text-[length:var(--text-label)] leading-[var(--leading-label)]"
             style={{ borderColor: theme.border, color: theme.faint }}
           >
             <div className="mb-1.5 flex items-center gap-1.5" style={{ color: theme.muted }}>
               <Hash size={11} />
               <span>Tags</span>
             </div>
-            <div className="font-mono-tabular space-y-1 pl-1 text-[10.5px]">
+            <div className="tabular-nums space-y-1 pl-1 text-[length:var(--text-label)] leading-[var(--leading-label)]">
               <div className="flex justify-between">
                 <span>#rust/core</span>
                 <span>14</span>
@@ -264,19 +263,19 @@ export function AppShowcaseFrame({
           style={{ backgroundColor: theme.bgPrimary }}
         >
           <div
-            className="theme-morph mb-4 rounded-md border px-3 py-2 text-[11.5px]"
+            className="theme-morph mb-4 rounded-md border px-3 py-2 text-[length:var(--text-label)] leading-[var(--leading-label)]"
             style={{ backgroundColor: theme.bgSecondary, borderColor: theme.border }}
           >
             <div className="flex items-center justify-between" style={{ color: theme.muted }}>
               <span>Properties · 2</span>
-              <span className="font-mono-tabular text-[10.5px]">{activeNote.tags}</span>
+              <span className="tabular-nums text-[length:var(--text-label)]">{activeNote.tags}</span>
             </div>
           </div>
 
-          <h3 className="mb-2.5 text-[22px] font-bold tracking-tight md:text-[25px]">
+          <h3 className="mb-2.5 text-[length:var(--text-h3)] font-bold leading-[var(--leading-heading)] tracking-[var(--tracking-heading)]">
             {activeNote.title}
           </h3>
-          <p className="mb-4 text-[13.5px] leading-relaxed" style={{ color: theme.muted }}>
+          <p className="mb-4 text-[length:var(--text-body)] leading-[var(--leading-body)]" style={{ color: theme.muted }}>
             {activeNote.body[0]}
             <span style={{ color: theme.accent }} className="underline underline-offset-4">
               [[{activeNote.links[0]}]]
@@ -289,7 +288,7 @@ export function AppShowcaseFrame({
           </p>
 
           <div
-            className="theme-morph mb-4 rounded-md border p-3.5 text-[12.5px]"
+            className="theme-morph mb-4 rounded-md border p-3.5 text-[length:var(--text-label)] leading-[var(--leading-label)]"
             style={{
               backgroundColor: theme.accentSoft,
               borderColor: theme.border,
@@ -301,7 +300,7 @@ export function AppShowcaseFrame({
             <div style={{ color: theme.muted }}>
               SQLite FTS5 mirrors every file write asynchronously via{' '}
               <code
-                className="font-mono-tabular rounded px-1.5 py-0.5 text-[11.5px]"
+                className="tabular-nums rounded px-1.5 py-0.5 text-[length:var(--text-label)]"
                 style={{ backgroundColor: theme.codeBg, color: theme.accent }}
               >
                 notify
@@ -310,11 +309,11 @@ export function AppShowcaseFrame({
             </div>
           </div>
 
-          <div className="space-y-1.5 text-[12.5px]">
+          <div className="space-y-1.5 text-[length:var(--text-label)] leading-[var(--leading-label)]">
             {activeNote.tasks.map((t) => (
               <div key={t.text} className="flex items-center gap-2.5">
                 <span
-                  className="font-mono-tabular rounded border px-1.5 py-0.5 text-[10px] font-semibold"
+                  className="tabular-nums rounded border px-1.5 py-0.5 text-[length:var(--text-label)] font-semibold"
                   style={{
                     borderColor: theme.border,
                     backgroundColor: theme.bgSecondary,
@@ -343,27 +342,27 @@ export function AppShowcaseFrame({
         >
           <div>
             <div
-              className="mb-2 flex items-center justify-between text-[11px] font-medium"
+              className="mb-2 flex items-center justify-between text-[length:var(--text-label)] font-semibold leading-[var(--leading-label)]"
               style={{ color: theme.muted }}
             >
               <span className="flex items-center gap-1">
                 <Link2 size={11.5} />
                 Backlinks
               </span>
-              <span className="font-mono-tabular">{activeNote.backlinks}</span>
+              <span className="tabular-nums">{activeNote.backlinks}</span>
             </div>
             <div className="space-y-1.5">
               {['Welcome.md', 'Architecture.canvas'].map((ref) => (
                 <div
                   key={ref}
-                  className="theme-morph rounded border p-2 text-[11px]"
+                  className="theme-morph rounded border p-2 text-[length:var(--text-label)] leading-[var(--leading-label)]"
                   style={{
                     backgroundColor: theme.bgPrimary,
                     borderColor: theme.border,
                     color: theme.muted,
                   }}
                 >
-                  <div className="font-medium" style={{ color: theme.text }}>
+                  <div className="font-semibold" style={{ color: theme.text }}>
                     {ref}
                   </div>
                   <div className="mt-0.5 truncate">links to [[{activeNote.title}]]</div>
@@ -376,7 +375,7 @@ export function AppShowcaseFrame({
             className="theme-morph mt-4 rounded-md border p-2"
             style={{ backgroundColor: theme.bgPrimary, borderColor: theme.border }}
           >
-            <div className="mb-1 text-[10.5px]" style={{ color: theme.faint }}>
+            <div className="mb-1 text-[length:var(--text-label)] leading-[var(--leading-label)]" style={{ color: theme.faint }}>
               Local Graph
             </div>
             <svg viewBox="0 0 180 96" className="h-24 w-full">
@@ -399,7 +398,7 @@ export function AppShowcaseFrame({
 
       {/* Status Bar */}
       <div
-        className="theme-morph flex h-6 items-center justify-between border-t px-3 font-mono-tabular text-[10.5px]"
+        className="theme-morph flex h-6 items-center justify-between border-t px-3 tabular-nums text-[length:var(--text-label)] leading-[var(--leading-label)]"
         style={{
           backgroundColor: theme.ribbon,
           borderColor: theme.border,

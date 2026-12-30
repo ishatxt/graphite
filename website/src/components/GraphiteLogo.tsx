@@ -19,21 +19,21 @@ export function GraphiteLogo({ size = 24, className = '' }: GraphiteLogoProps) {
         width="30"
         height="30"
         rx="7"
-        fill="#1e1e1e"
-        stroke="#333333"
+        fill="#131217"
+        stroke="#2f2c3a"
         strokeWidth="1.2"
       />
       <path
         d="M16 6L24.5 11V21L16 26L7.5 21V11L16 6Z"
-        stroke="#a882ff"
+        stroke="#e6e4ee"
         strokeWidth="1.5"
         strokeLinejoin="round"
       />
       <path
         d="M16 6V16M16 16L24.5 11M16 16L7.5 11M16 16V26"
-        stroke="#7c3aed"
+        stroke="#9d97b0"
         strokeWidth="1.25"
-        strokeOpacity="0.8"
+        strokeOpacity="0.6"
       />
       <circle cx="16" cy="16" r="2.2" fill="#a882ff" />
     </svg>

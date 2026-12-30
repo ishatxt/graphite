@@ -146,8 +146,8 @@ export function HeroGraphCanvas() {
         ctx.lineTo(nb.x, nb.y);
         ctx.strokeStyle =
           na.accent || nb.accent
-            ? `rgba(168, 130, 255, ${alpha})`
-            : `rgba(148, 163, 184, ${alpha * 0.7})`;
+            ? `rgba(157, 151, 176, ${alpha})`
+            : `rgba(47, 44, 58, ${alpha * 1.4})`;
         ctx.lineWidth = 1;
         ctx.stroke();
       }
@@ -160,24 +160,18 @@ export function HeroGraphCanvas() {
             ctx.beginPath();
             ctx.moveTo(n.x, n.y);
             ctx.lineTo(pointer.x, pointer.y);
-            ctx.strokeStyle = `rgba(168, 130, 255, ${alpha})`;
+            ctx.strokeStyle = `rgba(157, 151, 176, ${alpha})`;
             ctx.lineWidth = 0.85;
             ctx.stroke();
           }
         }
       }
 
-      // Draw nodes
+      // Draw neutral nodes
       for (const n of nodes) {
-        if (n.accent) {
-          ctx.beginPath();
-          ctx.arc(n.x, n.y, n.r * 2.2, 0, Math.PI * 2);
-          ctx.fillStyle = 'rgba(124, 58, 237, 0.08)';
-          ctx.fill();
-        }
         ctx.beginPath();
         ctx.arc(n.x, n.y, n.r, 0, Math.PI * 2);
-        ctx.fillStyle = n.accent ? 'rgba(168, 130, 255, 0.55)' : 'rgba(82, 82, 91, 0.6)';
+        ctx.fillStyle = n.accent ? 'rgba(157, 151, 176, 0.5)' : 'rgba(47, 44, 58, 0.9)';
         ctx.fill();
       }
 

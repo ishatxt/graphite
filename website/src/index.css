@@ -2,39 +2,113 @@
 
 :root {
   color-scheme: dark;
-  --g-canvas: #141416;
-  --g-editor: #1e1e1e;
-  --g-surface: #212121;
-  --g-surface-alt: #262626;
-  --g-border: #333333;
-  --g-border-subtle: #2a2a2d;
-  --g-accent: #7c3aed;
-  --g-accent-glow: #a882ff;
-  --g-text: #dcddde;
-  --g-muted: #999999;
-  --g-faint: #666666;
+  --g-bg: #131217;
+  --g-text: #e6e4ee;
+  --g-muted: #9d97b0;
+  --g-line: #2f2c3a;
+  --g-accent: #a882ff;
+  --g-on-accent: #131217;
+
   --g-font-sans: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-  --g-font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  --g-font-accent: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  /* Typography scale (rem + clamp) */
+  --text-display: clamp(2.25rem, 6vw, 4.5rem);
+  --text-h2: clamp(1.875rem, 3.2vw, 2.5rem);
+  --text-h3: 1.25rem;
+  --text-body: 1rem;
+  --text-label: 0.8125rem;
+
+  /* Line heights & tracking */
+  --leading-display: 1.05;
+  --leading-heading: 1.12;
+  --leading-body: 1.5;
+  --leading-label: 1.4;
+  --tracking-display: -0.03em;
+  --tracking-heading: -0.02em;
+  --tracking-body: 0em;
+  --tracking-label: 0.06em;
+
+  /* 12-column desktop / 4-column mobile grid */
+  --grid-cols: 4;
+  --grid-gap: 24px;
+  --grid-margin: 20px;
+  --grid-max-width: 1296px;
+
+  /* Single spacing scale: 4, 8, 16, 24, 48, 96 px */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 16px;
+  --space-4: 24px;
+  --space-5: 48px;
+  --space-6: 96px;
+
+  /* Reading measure */
+  --measure: 65ch;
+
+  /* Unified micro-interaction timing, curve & deltas */
+  --duration-hover: 150ms;
+  --duration-press: 0ms;
+  --duration-release: 150ms;
+  --ease-ui: cubic-bezier(0.22, 1, 0.36, 1);
+  --press-scale: 0.97;
+  --arrow-shift: 2px;
+}
+
+@media (min-width: 768px) {
+  :root {
+    --grid-cols: 12;
+    --grid-margin: 72px;
+  }
+}
+
+.site-grid {
+  display: grid;
+  width: 100%;
+  max-width: calc(var(--grid-max-width) + var(--grid-margin) * 2);
+  margin-inline: auto;
+  padding-inline: var(--grid-margin);
+  grid-template-columns: repeat(var(--grid-cols), minmax(0, 1fr));
+  column-gap: var(--grid-gap);
+}
+
+.measure-65 {
+  max-width: var(--measure);
 }
 
 html,
 body {
   margin: 0;
   padding: 0;
-  background-color: var(--g-canvas);
+  background-color: var(--g-bg);
   color: var(--g-text);
   font-family: var(--g-font-sans);
+  font-size: var(--text-body);
+  line-height: var(--leading-body);
+  letter-spacing: var(--tracking-body);
   overflow-x: clip;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
+}
+
+code,
+pre,
+kbd,
+samp {
+  font-family: inherit;
 }
 
 * {
   box-sizing: border-box;
 }
 
+.font-accent {
+  font-family: var(--g-font-accent);
+  font-variant-numeric: tabular-nums;
+}
+
 .font-mono-tabular {
-  font-family: var(--g-font-mono);
+  font-family: var(--g-font-sans);
   font-variant-numeric: tabular-nums;
 }
 
@@ -42,44 +116,120 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
-/* Smooth Lenis baseline */
-html.lenis,
-html.lenis body {
-  height: auto;
-}
-.lenis.lenis-smooth {
-  scroll-behavior: auto !important;
-}
-.lenis.lenis-stopped {
-  overflow: clip;
+/* Shared micro-interactions: unified 150ms ease-out hover, instant 0.97 press, soft release, clear keyboard ring */
+.ui-interactive {
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  transition:
+    transform var(--duration-release) var(--ease-ui),
+    opacity var(--duration-hover) var(--ease-ui),
+    background-color var(--duration-hover) var(--ease-ui),
+    border-color var(--duration-hover) var(--ease-ui),
+    color var(--duration-hover) var(--ease-ui),
+    text-decoration-color var(--duration-hover) var(--ease-ui);
 }
 
-/* Subtle radial spotlight border card */
+/* Variant for links inside the scroll-linked dark->light band:
+   color snaps during scroll so contrast never lags, then eases 150ms on hover. */
+.ui-interactive-scroll {
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  transition:
+    transform var(--duration-release) var(--ease-ui),
+    opacity var(--duration-hover) var(--ease-ui),
+    text-decoration-color var(--duration-hover) var(--ease-ui);
+}
+
+.ui-interactive-scroll:hover {
+  transition:
+    color var(--duration-hover) var(--ease-ui),
+    transform var(--duration-release) var(--ease-ui),
+    opacity var(--duration-hover) var(--ease-ui),
+    text-decoration-color var(--duration-hover) var(--ease-ui);
+}
+
+.ui-interactive:active:not(:disabled):not([aria-busy='true']),
+.ui-interactive-scroll:active {
+  transform: scale(var(--press-scale));
+  transition-duration: var(--duration-press);
+}
+
+.ui-interactive:focus-visible,
+.ui-interactive-scroll:focus-visible {
+  outline: 2px solid var(--g-accent);
+  outline-offset: 2px;
+}
+
+.ui-interactive:disabled,
+.ui-interactive[aria-busy='true'] {
+  cursor: wait;
+}
+
+/* Directional arrow/icon 2px hover nudge */
+.ui-arrow,
+.ui-arrow-down,
+.ui-arrow-up {
+  transition: transform var(--duration-hover) var(--ease-ui);
+}
+
+.ui-interactive:hover .ui-arrow,
+.ui-interactive:focus-visible .ui-arrow,
+.ui-interactive-scroll:hover .ui-arrow,
+.ui-interactive-scroll:focus-visible .ui-arrow {
+  transform: translate3d(var(--arrow-shift), 0, 0);
+}
+
+.ui-interactive:hover .ui-arrow-down,
+.ui-interactive:focus-visible .ui-arrow-down,
+.ui-interactive-scroll:hover .ui-arrow-down,
+.ui-interactive-scroll:focus-visible .ui-arrow-down {
+  transform: translate3d(0, var(--arrow-shift), 0);
+}
+
+.ui-interactive:hover .ui-arrow-up,
+.ui-interactive:focus-visible .ui-arrow-up,
+.ui-interactive-scroll:hover .ui-arrow-up,
+.ui-interactive-scroll:focus-visible .ui-arrow-up {
+  transform: translate3d(0, calc(-1 * var(--arrow-shift)), 0);
+}
+
+/* Subtle neutral card border feedback on hover (no gratuitous movement) */
+.ui-card {
+  transition: border-color var(--duration-hover) var(--ease-ui);
+}
+
+.ui-card:hover {
+  border-color: var(--g-muted);
+}
+
+/* Pure CSS sticky pin for one screen of scroll (disabled on reduced motion) */
+.pinned-track {
+  position: relative;
+}
+
+.pinned-stage {
+  position: relative;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .pinned-track {
+    min-height: 200svh;
+  }
+  .pinned-stage {
+    position: sticky;
+    top: 0;
+    min-height: 100svh;
+    display: flex;
+    align-items: center;
+  }
+}
+
+/* Flat neutral card (no gradients, no colored glow; transparent over scroll-linked backdrop) */
 .spotlight-card {
   position: relative;
-  background: var(--g-surface);
-  border: 1px solid var(--g-border);
+  background: transparent;
+  border: 1px solid var(--g-line);
   overflow: hidden;
-  transition: border-color 200ms cubic-bezier(0.16, 1, 0.3, 1);
-}
-.spotlight-card::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  opacity: 0;
-  transition: opacity 250ms ease;
-  background: radial-gradient(
-    420px circle at var(--spot-x, 50%) var(--spot-y, 50%),
-    rgba(168, 130, 255, 0.11),
-    transparent 65%
-  );
-}
-.spotlight-card:hover {
-  border-color: rgba(168, 130, 255, 0.42);
-}
-.spotlight-card:hover::before {
-  opacity: 1;
 }
 
 /* 3D Showcase perspective helper */
@@ -90,10 +240,9 @@ html.lenis body {
 /* Theme playground CSS variable transitions */
 .theme-morph {
   transition:
-    background-color 320ms cubic-bezier(0.16, 1, 0.3, 1),
-    color 320ms cubic-bezier(0.16, 1, 0.3, 1),
-    border-color 320ms cubic-bezier(0.16, 1, 0.3, 1),
-    box-shadow 320ms cubic-bezier(0.16, 1, 0.3, 1);
+    background-color 320ms var(--ease-ui),
+    color 320ms var(--ease-ui),
+    border-color 320ms var(--ease-ui);
 }
 
 /* Animated SVG flow dash */
@@ -107,9 +256,68 @@ html.lenis body {
   animation: flowDash 1.4s linear infinite;
 }
 
+/* Staggered hero headline, sentence & button reveal (CSS-only, plays once, ease-out, no bounce) */
+@keyframes heroLetterIn {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 14px, 0);
+    filter: blur(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+    filter: blur(0);
+  }
+}
+
+@keyframes heroFadeUp {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 14px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.hero-letter {
+  display: inline-block;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .hero-letter {
+    animation: heroLetterIn 360ms var(--ease-ui) var(--reveal-delay, 0ms) both;
+  }
+
+  .hero-reveal-sentence {
+    animation: heroFadeUp 340ms var(--ease-ui) 720ms both;
+  }
+
+  .hero-reveal-cta {
+    animation: heroFadeUp 340ms var(--ease-ui) 860ms both;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .svg-flow-line {
     animation: none;
+  }
+  .ui-interactive:active:not(:disabled):not([aria-busy='true']),
+  .ui-interactive-scroll:active,
+  .ui-interactive:hover .ui-arrow,
+  .ui-interactive:focus-visible .ui-arrow,
+  .ui-interactive-scroll:hover .ui-arrow,
+  .ui-interactive-scroll:focus-visible .ui-arrow,
+  .ui-interactive:hover .ui-arrow-down,
+  .ui-interactive:focus-visible .ui-arrow-down,
+  .ui-interactive-scroll:hover .ui-arrow-down,
+  .ui-interactive-scroll:focus-visible .ui-arrow-down,
+  .ui-interactive:hover .ui-arrow-up,
+  .ui-interactive:focus-visible .ui-arrow-up,
+  .ui-interactive-scroll:hover .ui-arrow-up,
+  .ui-interactive-scroll:focus-visible .ui-arrow-up {
+    transform: none;
   }
   *,
   *::before,
@@ -119,17 +327,17 @@ html.lenis body {
   }
 }
 
-/* Custom subtle dark scrollbar */
+/* Custom subtle neutral scrollbar */
 ::-webkit-scrollbar {
   width: 8px;
 }
 ::-webkit-scrollbar-track {
-  background: #141416;
+  background: var(--g-bg);
 }
 ::-webkit-scrollbar-thumb {
-  background: #2e2e32;
+  background: var(--g-line);
   border-radius: 4px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: #404046;
+  background: var(--g-muted);
 }

@@ -1,9 +1,5 @@
-import { useEffect, useRef, type PointerEvent } from 'react';
-import gsap from 'gsap';
-import { ScrollTrigger } from 'gsap/ScrollTrigger';
+import { type PointerEvent } from 'react';
 import { Cpu, Database, Gauge, HardDrive, Package } from 'lucide-react';
-
-gsap.registerPlugin(ScrollTrigger);
 
 interface BenchmarkRow {
   id: string;
@@ -88,136 +84,96 @@ function handleSpotlightMove(e: PointerEvent<HTMLDivElement>) {
 }
 
 export function EngineBenchmarks() {
-  const sectionRef = useRef<HTMLElement>(null);
-
-  useEffect(() => {
-    const section = sectionRef.current;
-    if (!section) return;
-
-    const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    const bars = section.querySelectorAll<HTMLElement>('[data-bar-width]');
-
-    if (reducedMotion) {
-      bars.forEach((bar) => {
-        bar.style.width = `${bar.dataset.barWidth ?? '0'}%`;
-      });
-      return;
-    }
-
-    const ctx = gsap.context(() => {
-      gsap.fromTo(
-        bars,
-        { width: '0%' },
-        {
-          width: (_idx, el: HTMLElement) => `${el.dataset.barWidth ?? '0'}%`,
-          duration: 1.05,
-          stagger: 0.06,
-          ease: 'power3.out',
-          scrollTrigger: {
-            trigger: section,
-            start: 'top 72%',
-            once: true,
-          },
-        },
-      );
-    }, sectionRef);
-
-    return () => ctx.revert();
-  }, []);
-
   return (
     <section
       id="engine"
-      ref={sectionRef}
-      className="relative border-t border-[#232327] bg-[#141416] py-24 md:py-32"
+      className="relative border-t border-[var(--g-line)] py-[var(--space-6)]"
     >
-      <div className="mx-auto max-w-[1200px] px-6">
-        <div className="mb-12 flex flex-col justify-between gap-6 md:flex-row md:items-end">
-          <div className="max-w-2xl">
-            <p className="font-mono-tabular mb-3 text-[12px] font-medium tracking-wider text-[#a882ff] uppercase">
-              Speed Benchmarks
-            </p>
-            <h2 className="text-[32px] font-bold tracking-tight text-[#dadada] md:text-[42px] md:leading-[1.12]">
-              Pure Rust vs. Electron. Numbers that feel instant.
-            </h2>
-            <p className="mt-3 text-[15px] leading-relaxed text-[#999999]">
-              Head-to-head desktop performance comparing{' '}
-              <span className="font-medium text-[#dadada]">Graphite (Pure Rust + Native GPU)</span>{' '}
-              against{' '}
-              <span className="font-medium text-[#b3b3b3]">Obsidian (Electron + Chromium)</span>.
-            </p>
-          </div>
+      <div className="site-grid">
+        <div className="col-span-4 mb-[var(--space-4)] md:col-span-8 md:mb-[var(--space-5)]">
+          <p className="mb-[var(--space-3)] text-[length:var(--text-label)] font-semibold leading-[var(--leading-label)] tracking-[var(--tracking-label)] text-[var(--g-muted)] uppercase">
+            Speed Benchmarks
+          </p>
+          <h2 className="text-[length:var(--text-h2)] font-bold leading-[var(--leading-heading)] tracking-[var(--tracking-heading)] text-[var(--g-text)]">
+            Pure Rust vs. Electron. Numbers that feel instant.
+          </h2>
+          <p className="measure-65 mt-[var(--space-3)] text-[length:var(--text-body)] leading-[var(--leading-body)] text-[var(--g-muted)]">
+            Head-to-head desktop performance comparing{' '}
+            <span className="font-semibold text-[var(--g-text)]">Graphite (Pure Rust + Native GPU)</span>{' '}
+            against{' '}
+            <span className="font-semibold text-[var(--g-muted)]">Obsidian (Electron + Chromium)</span>.
+          </p>
+        </div>
 
-          <div className="flex flex-wrap items-center gap-4 text-[12px]">
-            <div className="flex items-center gap-2">
-              <span className="h-2.5 w-2.5 rounded-full bg-[#a882ff]" />
-              <span className="font-medium text-[#dadada]">Graphite (Rust)</span>
-            </div>
-            <div className="flex items-center gap-2">
-              <span className="h-2.5 w-2.5 rounded-full bg-[#4a4a52]" />
-              <span className="text-[#999999]">Obsidian (Electron)</span>
-            </div>
+        <div className="col-span-4 mb-[var(--space-5)] flex flex-wrap items-center gap-[var(--space-3)] text-[length:var(--text-label)] leading-[var(--leading-label)] md:col-span-4 md:justify-self-end md:self-end">
+          <div className="flex items-center gap-[var(--space-2)]">
+            <span className="h-[var(--space-2)] w-[var(--space-2)] rounded-full bg-[var(--g-accent)]" />
+            <span className="font-semibold text-[var(--g-text)]">Graphite (Rust)</span>
+          </div>
+          <div className="flex items-center gap-[var(--space-2)]">
+            <span className="h-[var(--space-2)] w-[var(--space-2)] rounded-full bg-[var(--g-line)]" />
+            <span className="text-[var(--g-muted)]">Obsidian (Electron)</span>
           </div>
         </div>
 
         {/* Head-to-head benchmark bars */}
         <div
           onPointerMove={handleSpotlightMove}
-          className="spotlight-card overflow-hidden rounded-xl border border-[#333333] bg-[#1a1a1d] p-5 md:p-8"
+          className="ui-card spotlight-card col-span-4 overflow-hidden rounded-xl border border-[var(--g-line)] p-[var(--space-4)] md:col-span-12 md:p-[var(--space-5)]"
         >
-          <div className="relative z-10 divide-y divide-[#2a2a2f]">
+          <div className="relative z-10 divide-y divide-[var(--g-line)]">
             {BENCHMARKS.map((row) => {
               const Icon = row.icon;
               return (
-                <div key={row.id} className="py-5 first:pt-1 last:pb-1">
-                  <div className="mb-3.5 flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex items-center gap-2.5">
-                      <Icon size={15} className="text-[#a882ff]" />
-                      <span className="text-[14.5px] font-semibold text-[#dadada]">
+                <div key={row.id} className="py-[var(--space-4)] first:pt-[var(--space-1)] last:pb-[var(--space-1)]">
+                  <div className="mb-[var(--space-3)] flex flex-wrap items-center justify-between gap-[var(--space-2)]">
+                    <div className="flex items-center gap-[var(--space-2)]">
+                      <Icon size={15} className="text-[var(--g-muted)]" />
+                      <span className="text-[length:var(--text-body)] font-semibold leading-[var(--leading-body)] text-[var(--g-text)]">
                         {row.label}
                       </span>
                     </div>
-                    <span className="font-mono-tabular rounded-full border border-[#7c3aed]/40 bg-[#7c3aed]/15 px-2.5 py-0.5 text-[11px] font-medium text-[#a882ff]">
+                    <span className="tabular-nums rounded-full border border-[var(--g-line)] px-[var(--space-2)] py-[var(--space-1)] text-[length:var(--text-label)] font-semibold leading-[var(--leading-label)] text-[var(--g-text)]">
                       {row.badge}
                     </span>
                   </div>
 
-                  <div className="space-y-3">
+                  <div className="space-y-[var(--space-3)]">
                     {/* Graphite bar */}
-                    <div className="grid items-center gap-2 sm:grid-cols-[150px_1fr_190px] sm:gap-4">
-                      <span className="text-[12px] font-medium text-[#dadada]">
+                    <div className="grid items-center gap-[var(--space-2)] sm:grid-cols-[150px_1fr_190px] sm:gap-[var(--space-3)]">
+                      <span className="text-[length:var(--text-label)] font-semibold leading-[var(--leading-label)] text-[var(--g-text)]">
                         Graphite
                       </span>
-                      <div className="h-3 overflow-hidden rounded-full bg-[#26262a]">
+                      <div className="h-[var(--space-3)] overflow-hidden rounded-full bg-[var(--g-line)]">
                         <div
-                          data-bar-width={row.graphitePct}
-                          className="h-full rounded-full bg-gradient-to-r from-[#7c3aed] to-[#a882ff] shadow-[0_0_16px_rgba(168,130,255,0.45)]"
-                          style={{ width: '0%' }}
+                          data-bar-scale={(row.graphitePct / 100).toFixed(3)}
+                          className="h-full w-full origin-left rounded-full bg-[var(--g-accent)]"
+                          style={{ transform: `scaleX(${(row.graphitePct / 100).toFixed(3)})` }}
                         />
                       </div>
                       <div className="sm:text-right">
-                        <span className="font-mono-tabular text-[13px] font-semibold text-[#a882ff]">
+                        <span className="tabular-nums text-[length:var(--text-label)] font-semibold leading-[var(--leading-label)] text-[var(--g-text)]">
                           {row.graphiteLabel}
                         </span>
-                        <p className="text-[11px] text-[#666666]">{row.graphiteSub}</p>
+                        <p className="text-[length:var(--text-label)] leading-[var(--leading-label)] text-[var(--g-muted)]">{row.graphiteSub}</p>
                       </div>
                     </div>
 
                     {/* Obsidian bar */}
-                    <div className="grid items-center gap-2 sm:grid-cols-[150px_1fr_190px] sm:gap-4">
-                      <span className="text-[12px] text-[#999999]">Obsidian</span>
-                      <div className="h-3 overflow-hidden rounded-full bg-[#26262a]">
+                    <div className="grid items-center gap-[var(--space-2)] sm:grid-cols-[150px_1fr_190px] sm:gap-[var(--space-3)]">
+                      <span className="text-[length:var(--text-label)] leading-[var(--leading-label)] text-[var(--g-muted)]">Obsidian</span>
+                      <div className="h-[var(--space-3)] overflow-hidden rounded-full bg-[var(--g-line)]">
                         <div
-                          data-bar-width={row.obsidianPct}
-                          className="h-full rounded-full bg-[#4a4a52]"
-                          style={{ width: '0%' }}
+                          data-bar-scale={(row.obsidianPct / 100).toFixed(3)}
+                          className="h-full w-full origin-left rounded-full bg-[var(--g-muted)]"
+                          style={{ transform: `scaleX(${(row.obsidianPct / 100).toFixed(3)})` }}
                         />
                       </div>
                       <div className="sm:text-right">
-                        <span className="font-mono-tabular text-[13px] font-medium text-[#999999]">
+                        <span className="tabular-nums text-[length:var(--text-label)] leading-[var(--leading-label)] text-[var(--g-muted)]">
                           {row.obsidianLabel}
                         </span>
-                        <p className="text-[11px] text-[#666666]">{row.obsidianSub}</p>
+                        <p className="text-[length:var(--text-label)] leading-[var(--leading-label)] text-[var(--g-muted)]">{row.obsidianSub}</p>
                       </div>
                     </div>
                   </div>
@@ -226,7 +182,7 @@ export function EngineBenchmarks() {
             })}
           </div>
 
-          <p className="relative z-10 mt-5 border-t border-[#2a2a2f] pt-4 text-[11.5px] leading-relaxed text-[#666666]">
+          <p className="measure-65 relative z-10 mt-[var(--space-4)] border-t border-[var(--g-line)] pt-[var(--space-3)] text-[length:var(--text-label)] leading-[var(--leading-body)] text-[var(--g-muted)]">
             Illustrative targets comparing a native Rust/egui binary against a typical Electron
             workspace on desktop hardware; actual measurements vary by OS, vault size, and
             installed plugins.
@@ -236,14 +192,14 @@ export function EngineBenchmarks() {
         {/* Animated SVG Data-Flow Architecture Diagram */}
         <div
           onPointerMove={handleSpotlightMove}
-          className="spotlight-card mt-4 rounded-xl p-6 md:p-8"
+          className="ui-card spotlight-card col-span-4 mt-[var(--space-4)] rounded-xl p-[var(--space-4)] md:col-span-12 md:p-[var(--space-5)]"
         >
           <div className="relative z-10">
-            <div className="mb-6 flex flex-wrap items-center justify-between gap-2">
-              <h3 className="text-[16px] font-semibold text-[#dadada]">
+            <div className="mb-[var(--space-4)] flex flex-wrap items-center justify-between gap-[var(--space-2)]">
+              <h3 className="text-[length:var(--text-h3)] font-bold leading-[var(--leading-heading)] tracking-[var(--tracking-heading)] text-[var(--g-text)]">
                 Modular Pure-Rust Crate Pipeline
               </h3>
-              <span className="font-mono-tabular text-[11.5px] text-[#666666]">
+              <span className="tabular-nums text-[length:var(--text-label)] leading-[var(--leading-label)] text-[var(--g-muted)]">
                 0% Electron · UTF-8 Filesystem First
               </span>
             </div>
@@ -260,7 +216,7 @@ export function EngineBenchmarks() {
                 y1="78"
                 x2="332"
                 y2="78"
-                stroke="#333333"
+                stroke="var(--g-line)"
                 strokeWidth="2"
               />
               <line
@@ -268,18 +224,18 @@ export function EngineBenchmarks() {
                 y1="78"
                 x2="332"
                 y2="78"
-                stroke="#a882ff"
+                stroke="var(--g-muted)"
                 strokeWidth="2"
                 className="svg-flow-line"
               />
-              <polygon points="332,78 323,73 323,83" fill="#a882ff" />
+              <polygon points="332,78 323,73 323,83" fill="var(--g-muted)" />
 
               <line
                 x1="588"
                 y1="78"
                 x2="652"
                 y2="78"
-                stroke="#333333"
+                stroke="var(--g-line)"
                 strokeWidth="2"
               />
               <line
@@ -287,11 +243,11 @@ export function EngineBenchmarks() {
                 y1="78"
                 x2="652"
                 y2="78"
-                stroke="#a882ff"
+                stroke="var(--g-muted)"
                 strokeWidth="2"
                 className="svg-flow-line"
               />
-              <polygon points="652,78 643,73 643,83" fill="#a882ff" />
+              <polygon points="652,78 643,73 643,83" fill="var(--g-muted)" />
 
               {/* Node 1: vault_core */}
               <g>
@@ -301,17 +257,17 @@ export function EngineBenchmarks() {
                   width="252"
                   height="108"
                   rx="10"
-                  fill="#1a1a1d"
-                  stroke="#333333"
+                  fill="transparent"
+                  stroke="var(--g-line)"
                   strokeWidth="1.2"
                 />
                 <text
                   x="36"
                   y="54"
-                  fontFamily="JetBrains Mono, monospace"
+                  fontFamily="Plus Jakarta Sans, sans-serif"
                   fontSize="14"
                   fontWeight="600"
-                  fill="#a882ff"
+                  fill="var(--g-text)"
                 >
                   vault_core
                 </text>
@@ -320,16 +276,16 @@ export function EngineBenchmarks() {
                   y="78"
                   fontFamily="Plus Jakarta Sans, sans-serif"
                   fontSize="12.5"
-                  fill="#dadada"
+                  fill="var(--g-text)"
                 >
                   Plain .md parser &amp; graph model
                 </text>
                 <text
                   x="36"
                   y="104"
-                  fontFamily="JetBrains Mono, monospace"
+                  fontFamily="Plus Jakarta Sans, sans-serif"
                   fontSize="11"
-                  fill="#666666"
+                  fill="var(--g-muted)"
                 >
                   pulldown-cmark · [[wikilinks]]
                 </text>
@@ -343,18 +299,17 @@ export function EngineBenchmarks() {
                   width="252"
                   height="108"
                   rx="10"
-                  fill="#1a1a1d"
-                  stroke="#7c3aed"
-                  strokeOpacity="0.65"
-                  strokeWidth="1.3"
+                  fill="transparent"
+                  stroke="var(--g-line)"
+                  strokeWidth="1.2"
                 />
                 <text
                   x="354"
                   y="54"
-                  fontFamily="JetBrains Mono, monospace"
+                  fontFamily="Plus Jakarta Sans, sans-serif"
                   fontSize="14"
                   fontWeight="600"
-                  fill="#a882ff"
+                  fill="var(--g-text)"
                 >
                   vault_index
                 </text>
@@ -363,16 +318,16 @@ export function EngineBenchmarks() {
                   y="78"
                   fontFamily="Plus Jakarta Sans, sans-serif"
                   fontSize="12.5"
-                  fill="#dadada"
+                  fill="var(--g-text)"
                 >
                   SQLite FTS5 + notify watcher
                 </text>
                 <text
                   x="354"
                   y="104"
-                  fontFamily="JetBrains Mono, monospace"
+                  fontFamily="Plus Jakarta Sans, sans-serif"
                   fontSize="11"
-                  fill="#666666"
+                  fill="var(--g-muted)"
                 >
                   rusqlite · incremental sync
                 </text>
@@ -386,17 +341,17 @@ export function EngineBenchmarks() {
                   width="250"
                   height="108"
                   rx="10"
-                  fill="#1a1a1d"
-                  stroke="#333333"
+                  fill="transparent"
+                  stroke="var(--g-line)"
                   strokeWidth="1.2"
                 />
                 <text
                   x="674"
                   y="54"
-                  fontFamily="JetBrains Mono, monospace"
+                  fontFamily="Plus Jakarta Sans, sans-serif"
                   fontSize="14"
                   fontWeight="600"
-                  fill="#a882ff"
+                  fill="var(--g-text)"
                 >
                   graphite_app
                 </text>
@@ -405,16 +360,16 @@ export function EngineBenchmarks() {
                   y="78"
                   fontFamily="Plus Jakarta Sans, sans-serif"
                   fontSize="12.5"
-                  fill="#dadada"
+                  fill="var(--g-text)"
                 >
                   eframe + egui native GPU shell
                 </text>
                 <text
                   x="674"
                   y="104"
-                  fontFamily="JetBrains Mono, monospace"
+                  fontFamily="Plus Jakarta Sans, sans-serif"
                   fontSize="11"
-                  fill="#666666"
+                  fill="var(--g-muted)"
                 >
                   Linux · macOS · Windows
                 </text>

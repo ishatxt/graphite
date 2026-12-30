@@ -7,24 +7,24 @@ interface FooterProps {
 
 export function Footer({ onScrollTo }: FooterProps) {
   return (
-    <footer className="border-t border-[#232327] bg-[#141416] py-12">
-      <div className="mx-auto flex max-w-[1200px] flex-col items-center justify-between gap-6 px-6 sm:flex-row">
-        <div className="flex items-center gap-3">
+    <footer className="border-t border-[var(--g-line)] py-[var(--space-5)]">
+      <div className="site-grid items-center gap-y-[var(--space-4)]">
+        <div className="col-span-4 flex items-center gap-[var(--space-3)] justify-self-start md:col-span-6">
           <GraphiteLogo size={22} />
           <div>
-            <div className="text-[14px] font-semibold text-[#dcddde]">Graphite</div>
-            <div className="text-[12px] text-[#666666]">
+            <div className="text-[length:var(--text-body)] font-semibold leading-[var(--leading-body)] text-[var(--g-text)]">Graphite</div>
+            <div className="measure-65 text-[length:var(--text-label)] leading-[var(--leading-label)] text-[var(--g-muted)]">
               Local-first Markdown thinking. Plain files forever.
             </div>
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center justify-center gap-6 text-[13px] text-[#999999]">
+        <div className="col-span-4 flex flex-wrap items-center gap-[var(--space-4)] justify-self-start text-[length:var(--text-label)] leading-[var(--leading-label)] text-[var(--g-muted)] md:col-span-6 md:justify-self-end">
           <a
             href="https://github.com/ishatxt/graphite"
             target="_blank"
             rel="noreferrer"
-            className="transition-colors hover:text-[#dcddde]"
+            className="ui-interactive rounded-sm hover:text-[var(--g-text)]"
           >
             GitHub
           </a>
@@ -32,7 +32,7 @@ export function Footer({ onScrollTo }: FooterProps) {
             href="https://github.com/ishatxt/graphite/releases/latest"
             target="_blank"
             rel="noreferrer"
-            className="transition-colors hover:text-[#dcddde]"
+            className="ui-interactive rounded-sm hover:text-[var(--g-text)]"
           >
             Releases
           </a>
@@ -40,7 +40,7 @@ export function Footer({ onScrollTo }: FooterProps) {
             href="https://github.com/ishatxt/graphite#readme"
             target="_blank"
             rel="noreferrer"
-            className="transition-colors hover:text-[#dcddde]"
+            className="ui-interactive rounded-sm hover:text-[var(--g-text)]"
           >
             Documentation
           </a>
@@ -48,16 +48,16 @@ export function Footer({ onScrollTo }: FooterProps) {
             href="https://github.com/ishatxt/graphite#license"
             target="_blank"
             rel="noreferrer"
-            className="transition-colors hover:text-[#dcddde]"
+            className="ui-interactive rounded-sm hover:text-[var(--g-text)]"
           >
             MIT License
           </a>
           <button
             type="button"
             onClick={() => onScrollTo('#top')}
-            className="inline-flex items-center gap-1.5 rounded-full border border-[#333333] bg-[#212121] px-3 py-1 text-[12px] text-[#c4c5c8] transition-colors hover:border-[#a882ff]/60 hover:text-white"
+            className="ui-interactive inline-flex items-center gap-[var(--space-2)] rounded-full border border-[var(--g-line)] px-[var(--space-3)] py-[var(--space-1)] text-[length:var(--text-label)] leading-[var(--leading-label)] text-[var(--g-text)] hover:border-[var(--g-muted)]"
           >
-            <ArrowUp size={12.5} />
+            <ArrowUp size={12.5} className="ui-arrow-up" />
             <span>Top</span>
           </button>
         </div>
