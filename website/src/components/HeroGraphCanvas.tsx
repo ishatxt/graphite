@@ -168,23 +168,17 @@ export function HeroGraphCanvas() {
       }
 
       // Draw nodes
-      ctx.font = '10.5px "JetBrains Mono", monospace';
       for (const n of nodes) {
         if (n.accent) {
           ctx.beginPath();
-          ctx.arc(n.x, n.y, n.r * 2.6, 0, Math.PI * 2);
-          ctx.fillStyle = 'rgba(124, 58, 237, 0.14)';
+          ctx.arc(n.x, n.y, n.r * 2.2, 0, Math.PI * 2);
+          ctx.fillStyle = 'rgba(124, 58, 237, 0.08)';
           ctx.fill();
         }
         ctx.beginPath();
         ctx.arc(n.x, n.y, n.r, 0, Math.PI * 2);
-        ctx.fillStyle = n.accent ? '#a882ff' : '#52525b';
+        ctx.fillStyle = n.accent ? 'rgba(168, 130, 255, 0.55)' : 'rgba(82, 82, 91, 0.6)';
         ctx.fill();
-
-        if (n.label && width >= 768) {
-          ctx.fillStyle = 'rgba(153, 153, 153, 0.42)';
-          ctx.fillText(n.label, n.x + n.r + 6, n.y + 3);
-        }
       }
 
       if (!reducedMotion) {
@@ -206,7 +200,7 @@ export function HeroGraphCanvas() {
     <canvas
       ref={canvasRef}
       aria-hidden="true"
-      className="pointer-events-none absolute inset-0 h-full w-full opacity-90"
+      className="pointer-events-none absolute inset-0 h-full w-full opacity-35"
     />
   );
 }
